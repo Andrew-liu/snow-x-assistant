@@ -590,6 +590,7 @@ html[data-sxa-mc-filter="oneway"] ${COL} :has(> [${HIT_ATTR}] + ${CELL_SEL} ${FO
   }
 
   new MutationObserver((muts) => {
+    if (!settings.mutualEnabled || (!mounted && !onOwnFollowingPage())) return;
     for (const m of muts) {
       const t = m.target;
       if (t.nodeType === 1 && (t.hasAttribute(HOST_ATTR) || t.closest(`[${HIT_ATTR}], .sxa-badge, #sxa-tip, #sxa-hud`))) continue;

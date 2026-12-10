@@ -169,14 +169,18 @@ html[data-sxa-theme] [data-sxa-skin="aurora"] {
 /* 单独一行:由 CSS 给推文头部固定预留 24px,X 在提交时量到的就是最终高度;引用推文里的头部不预留 */
 html[data-sxa-layout="below"] article[data-testid="tweet"] [data-testid="User-Name"] { position: relative; padding-bottom: 24px; }
 html[data-sxa-layout="below"] article[data-testid="tweet"] div[role="link"] [data-testid="User-Name"] { padding-bottom: 0; }
+html[data-sxa-layout="below"] article :is(.x-middot-group:has(> [data-anchor-to-hovered-child]), [data-anchor-to-hovered-child]:not(.x-middot-group > *)) { position: relative; padding-bottom: 24px; }
+html[data-sxa-layout="below"] [data-slot="embedded-tweet-frame"] article .x-middot-group:has(> [data-anchor-to-hovered-child]) { padding-bottom: 0; }
 /* 防跳动:X 头部行高 20px,各主题胶囊 19-22px。跟在名字后时上下各收 2px,
  * 无论哪个主题、有没有标签,头部行高都不变,推文高度也就不变。 */
-[data-testid="User-Name"] > .sxa-badge { margin-top: -2px; margin-bottom: -2px; }
+article :is([data-testid="User-Name"], .x-middot-group, [data-anchor-to-hovered-child]) > .sxa-badge { margin-top: -2px; margin-bottom: -2px; align-self: center; }
 /* 贴纸主题自带上下 2px / 3px 留白(给倾斜和投影),总高 26px,多收一些才能压回 20px */
-[data-testid="User-Name"] > .sxa-badge[data-sxa-skin="sticker"] { margin-top: -3px; margin-bottom: -3px; }
+article .sxa-badge[data-sxa-skin="sticker"] { margin-top: -3px; margin-bottom: -3px; }
 /* 单独一行的标签:绝对定位进预留的 24px 里,不参与行内排版;要压过上面各主题的负外边距规则 */
-[data-testid="User-Name"] > .sxa-badge.sxa-below,
-[data-testid="User-Name"] > .sxa-badge.sxa-below[data-sxa-skin] { position: absolute; left: 0; bottom: 0; height: 24px; margin: 0; }
+article .sxa-badge.sxa-below[data-sxa-skin] { position: absolute; left: 0; bottom: 0; height: 24px; margin: 0; }
+/* X 给同一行的每个元素加分隔点。独占一行时去掉分隔点,详情页避开左侧头像。 */
+article .x-middot-group > .sxa-badge.sxa-below::before { content: none; }
+article [data-anchor-to-hovered-child] > .sxa-badge.sxa-below { left: 3rem; }
 
 .sxa-p {
   display: inline-flex;
@@ -608,15 +612,15 @@ html[data-sxa-theme="dark"] .sxa-badge[data-sxa-skin="minimal"] .sxa-tag.dom { c
 .sxa-badge[data-sxa-skin] .sxa-ai[data-lv="0"] { opacity: 0.55; filter: grayscale(0.6); box-shadow: none; }
 .sxa-badge[data-sxa-skin] .sxa-ai[data-short="1"] { opacity: 0.4; }
 
-/* 时间线视频下载按钮:尺寸与 X 操作栏图标一致(34.75px 悬停圆 + 负外边距),不改变推文高度 */
-.sxa-dl-wrap { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; }
+/* 时间线视频下载按钮:默认尺寸与时间线图标一致(18.75px 图标 + 34.75px 悬停圆),详情页等场景由 JS 按同栏原生图标自动对齐 */
+.sxa-dl-wrap { display: flex; align-items: center; justify-content: flex-start; flex: 0 0 auto; --sxa-dl-icon: 18.75px; --sxa-dl-btn: 34.75px; }
 .sxa-dl {
   display: inline-flex; align-items: center; justify-content: center;
-  width: 34.75px; height: 34.75px; margin: -8px -8px -8px -2px; padding: 0; border: 0; border-radius: 999px;
+  width: var(--sxa-dl-btn); height: var(--sxa-dl-btn); margin: -8px -8px -8px -2px; padding: 0; border: 0; border-radius: 999px;
   color: #536471; background: transparent; cursor: pointer; transition: color 0.15s, background-color 0.15s;
 }
 html[data-sxa-theme="dark"] .sxa-dl { color: #71767b; }
-.sxa-dl svg { width: 18.75px; height: 18.75px; fill: currentColor; }
+.sxa-dl svg { width: var(--sxa-dl-icon); height: var(--sxa-dl-icon); fill: currentColor; }
 .sxa-dl:hover, .sxa-dl:focus-visible { color: #1d9bf0; background: rgba(29, 155, 240, 0.1); outline: none; }
 .sxa-dl[data-state="busy"] { color: #1d9bf0; cursor: progress; }
 .sxa-dl[data-state="busy"] svg { animation: sxa-dl-pulse 0.9s ease-in-out infinite; }

@@ -16,6 +16,7 @@
   const FAV_MAX = 200;
   const SEARCH_SEL = [
     'input[data-testid="SearchBox_Search_Input"]',
+    'form[role="search"] input[enterkeyhint="search"]',
     'input[aria-label*="Search" i]',
     'input[aria-label*="搜索" i]',
     'input[placeholder*="Search" i]',
@@ -103,7 +104,7 @@
   function looksLikeSearchInput(input) {
     if (!input) return false;
     const tid = input.getAttribute("data-testid") || "";
-    if (tid === "SearchBox_Search_Input") return true;
+    if (tid === "SearchBox_Search_Input" || input.matches('form[role="search"] input[enterkeyhint="search"]')) return true;
     const text = [input.getAttribute("aria-label") || "", input.getAttribute("placeholder") || "", tid].join(" ").toLowerCase();
     return text.includes("search") || text.includes("搜索");
   }
@@ -111,7 +112,7 @@
   function isUsableSearchInput(input) {
     if (!input || !input.isConnected || !looksLikeSearchInput(input)) return false;
     const r = input.getBoundingClientRect();
-    if (r.width < 40 || r.height < 12) return false;
+    if (r.width < 40 || r.height < 12 || r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) return false;
     const cs = getComputedStyle(input);
     return cs.display !== "none" && cs.visibility !== "hidden" && cs.opacity !== "0";
   }
@@ -618,28 +619,42 @@
     positionTrigger();
   }
 
+  let lastBtnW = 0;
+  let hideRaf = 0;
+
   function positionTrigger() {
     if (!triggerBtn || !triggerBtn.isConnected) return;
     if (!settings.showSearchFilter) {
-      triggerBtn.hidden = true;
+      if (!triggerBtn.hidden) triggerBtn.hidden = true;
       return;
     }
     const input = findUsableSearchInput();
     if (!input) {
-      triggerBtn.hidden = true;
+      if (!triggerBtn.hidden && !hideRaf) {
+        // 路由切换时搜索框可能短暂卸载 1 帧,延迟 1 帧再隐藏避免闪烁
+        hideRaf = requestAnimationFrame(() => {
+          hideRaf = 0;
+          if (triggerBtn && !findUsableSearchInput()) triggerBtn.hidden = true;
+        });
+      }
       return;
     }
-    syncTheme();
-    triggerBtn.textContent = T("sf.trigger");
-    triggerBtn.title = T("sf.triggerTip");
-    triggerBtn.hidden = false;
+    if (hideRaf) { cancelAnimationFrame(hideRaf); hideRaf = 0; }
+    if (!document.documentElement.dataset.sxaTheme || settings.theme !== "auto") syncTheme();
+    const label = T("sf.trigger");
+    const tip = T("sf.triggerTip");
+    let textChanged = false;
+    if (triggerBtn.textContent !== label) { triggerBtn.textContent = label; textChanged = true; }
+    if (triggerBtn.title !== tip) triggerBtn.title = tip;
+    if (triggerBtn.hidden) { triggerBtn.hidden = false; textChanged = true; }
     const r = input.getBoundingClientRect();
-    const w = triggerBtn.offsetWidth || 68;
+    if (textChanged || !lastBtnW) lastBtnW = triggerBtn.offsetWidth || 68;
     const h = 24;
-    const left = Math.max(r.left + 8, Math.round(r.right - w - 34));
-    const top = Math.round(r.top + (r.height - h) / 2);
-    triggerBtn.style.left = left + "px";
-    triggerBtn.style.top = top + "px";
+    const left = Math.max(r.left + 8, Math.round(r.right - lastBtnW - 34)) + "px";
+    const top = Math.round(r.top + (r.height - h) / 2) + "px";
+    // X 首屏接管 DOM 时可能移除按钮。直接比较当前节点,重建时即使坐标相同也要写入。
+    if (triggerBtn.style.left !== left) triggerBtn.style.left = left;
+    if (triggerBtn.style.top !== top) triggerBtn.style.top = top;
   }
 
   function onInputKeyDown(e) {

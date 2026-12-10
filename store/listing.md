@@ -108,7 +108,7 @@ cdn.syndication.twimg.com: the public endpoint used by X's official embed widget
 
 内容脚本在 MAIN world 运行（如果审核询问，可以补充到说明或回复审核邮件）：
 ```
-inject.js runs in the page's main world only to read copies of the GraphQL responses that X's own web app has already requested (URLs containing /i/api/graphql/). It does not create, modify or block any request, and the data never leaves the browser.
+inject.js runs in the page's main world to read copies of X's own GraphQL responses from /i/api/graphql/ and https://api.x.com/graphql/. The content script also reads post data embedded in the initial HTML. These features make no additional requests and process the data locally.
 ```
 
 远程代码（Are you using remote code?）：选 No

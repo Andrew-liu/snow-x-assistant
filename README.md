@@ -11,7 +11,7 @@
 
 <p>
   <img alt="Manifest V3" src="https://img.shields.io/badge/Manifest-V3-1d9bf0?style=flat-square">
-<img alt="Version" src="https://img.shields.io/badge/version-0.9.0-0f1419?style=flat-square">
+<img alt="Version" src="https://img.shields.io/badge/version-0.9.3-0f1419?style=flat-square">
   <img alt="Permissions" src="https://img.shields.io/badge/permissions-storage%20%2B%20downloads-00ba7c?style=flat-square">
   <img alt="Network" src="https://img.shields.io/badge/extra%20requests-0-00ba7c?style=flat-square">
   <img alt="Build" src="https://img.shields.io/badge/build-none-8b98a5?style=flat-square">
@@ -235,6 +235,7 @@ Snow X Assistant 的设计前提是:**不让你的数据离开浏览器**。
 flowchart LR
   X["x.com 页面<br/>GraphQL 响应"] -->|"clone 一份,原响应不变"| I["inject.js<br/>页面主世界"]
   I -->|postMessage| C["content.js<br/>内容脚本"]
+  H["X 首屏 HTML 中的推文数据"] -->|只解析 JSON| C
   D["页面已渲染的数字"] -.->|兜底| C
   C --> P["lib/parse.js<br/>解析 · 流速 · 标签规则"]
   C --> A["lib/aitext.js<br/>中英文 AI 文本规则"]

@@ -5,7 +5,14 @@
   window.__snowXAssistantHooked = true;
 
   const SOURCE = "snow-x-assistant";
-  const isGraphql = (url) => typeof url === "string" && url.includes("/i/api/graphql/");
+  function isGraphql(url) {
+    if (typeof url !== "string" || !url.includes("/graphql/")) return false;
+    try {
+      const u = new URL(url, location.href);
+      return (u.origin === location.origin && u.pathname.startsWith("/i/api/graphql/")) ||
+        (u.origin === "https://api.x.com" && u.pathname.startsWith("/graphql/"));
+    } catch (_) { return false; }
+  }
 
   const emit = (text) => {
     if (typeof text === "string" && text.length) window.postMessage({ source: SOURCE, body: text }, location.origin);

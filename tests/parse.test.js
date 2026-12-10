@@ -41,7 +41,7 @@ test("extract 从嵌套 GraphQL 里取出用户和推文", () => {
   assert.equal(tweets[0].bookmarks, 30);
 });
 
-test("流速:2h 内用平均速度,超过 2h 按 8h 半衰期衰减模型算此刻瞬时流速,有前次观测用实际差分", () => {
+test("流速:2h 内用平均速度,超过 2h 按 8h 半衰期衰减模型算此刻瞬时流速,忽略跨接口前次观测避免缓存跳变虚高", () => {
   const cfg = P.mergeSettings();
   // 2 小时内:20000 浏览 / 2h = 10000/h
   const fresh = { views: 20000, likes: 100, retweets: 20, replies: 10, quotes: 0, bookmarks: 30, createdAt: new Date(NOW - 2 * HOUR).toISOString() };
@@ -49,9 +49,10 @@ test("流速:2h 内用平均速度,超过 2h 按 8h 半衰期衰减模型算此�
   // 5 小时老帖:50000 浏览按 8h 半衰期衰减,此刻瞬时流速低于全程平均 10000(约 7990/h)
   const aging = { views: 50000, likes: 100, retweets: 20, replies: 10, quotes: 0, bookmarks: 30, createdAt: new Date(NOW - 5 * HOUR).toISOString() };
   assert.equal(Math.round(P.velocityOf(aging, NOW)), 7990);
-  // 有间隔 >= 2 分钟的前次观测时,用两次观测的实际增量差分:(53000 - 50000) / 0.5h = 6000/h
-  const withObs = { ...aging, views: 53000, prevObs: { views: 50000, at: NOW - 0.5 * HOUR } };
-  assert.equal(Math.round(P.velocityOf(withObs, NOW)), 6000);
+  // 即使携带前次缓存观测也不做跨包差分,避免列表缓存与详情实时值不一致导致假飙升
+  const detail = { views: 167000, createdAt: new Date(NOW - 11.45 * HOUR).toISOString(), prevObs: { views: 160000, at: NOW - 5 * 60e3 } };
+  assert.equal(Math.round(P.velocityOf(detail, NOW)), 8527);
+  assert.equal(P.fmtVel(Math.round(P.velocityOf(detail, NOW))), "8.5k");
   assert.equal(P.velocityLevel(999, cfg), 0);
   assert.equal(P.velocityLevel(1000, cfg), 1);
   assert.equal(P.velocityLevel(4999, cfg), 1);

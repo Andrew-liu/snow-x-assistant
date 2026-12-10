@@ -44,6 +44,7 @@
       lastCustom = s.customDomains || "";
       syncLang();
       syncLayout();
+      syncTheme(true);
       applyDebug();
       flush();
     });
@@ -78,6 +79,7 @@
       else document.querySelectorAll(".sxa-dl").forEach((b) => { if (!b.dataset.state) b.title = T("dl.btn"); });
       syncLang();
       syncLayout();
+      syncTheme(true);
       applyDebug();
       scheduleRender();
     });
@@ -106,15 +108,33 @@
   }
 
   // ---------- 数据包 ----------
-  window.addEventListener("message", (e) => {
-    if (e.source !== window || !e.data || e.data.source !== SOURCE) return;
-    const body = e.data.body;
+  function receiveBody(body) {
     if (typeof body !== "string" || body.length > MAX_BODY) return;
     msgCount++;
     if (!settings) { pending.push(body); return; }
     handleMessage(body);
     scheduleRender();
+  }
+
+  window.addEventListener("message", (e) => {
+    if (e.source !== window || !e.data || e.data.source !== SOURCE) return;
+    receiveBody(e.data.body);
   });
+
+  // 直接打开详情/搜索页时,首屏可能只随 HTML 下发。新增脚本时文本可能只有第一块,
+  // 在脚本执行并自移除时读取完整内容,仍在页面中的脚本等 HTML 解析完成后再读。
+  function readInitialScript(node) {
+    if (node.src) return;
+    const source = node.textContent;
+    if (source.length > MAX_BODY) return;
+    for (const body of P.initialTweetBodies(source)) receiveBody(body);
+  }
+
+  function readInitialData() {
+    for (const script of document.scripts) readInitialScript(script);
+  }
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", readInitialData, { once: true });
+  else readInitialData();
 
   function doSaveDom() {
     saveTimer = null;
@@ -190,17 +210,11 @@
     }
     const now = Date.now();
     for (const t of ts) {
-      t.obsAt = now;
       const old = tweets.peek(t.id);
       if (old && !t.text && old.text) t.text = old.text; // 有的接口不带正文,保留之前拿到的
       if (old && !t.videos.length && old.videos && old.videos.length) t.videos = old.videos;
       if (old && !t.quotedId && old.quotedId) t.quotedId = old.quotedId;
-      if (old && old.views > 0) {
-        const base = old.prevObs || { views: old.views, at: old.obsAt || now };
-        if (now - base.at >= 120e3 && t.views >= base.views) t.prevObs = base;
-        else if (old.prevObs) t.prevObs = old.prevObs;
-      }
-      if (!old || t.views >= old.views) tweets.set(t.id, t);
+      if (!old || (old.fromDom && t.views > 0) || t.views >= old.views) tweets.set(t.id, t);
       else tweets.get(t.id);
       stats.add(t);
       if (t.text) recordTweetDomains(t.id, t.author, t.text, now);
@@ -210,7 +224,7 @@
 
   // ---------- DOM 辅助 ----------
   function handleOf(container) {
-    for (const a of container.querySelectorAll('a[role="link"][href^="/"]')) {
+    for (const a of container.querySelectorAll('a[href^="/"]')) {
       const m = a.getAttribute("href").match(/^\/([A-Za-z0-9_]{1,15})$/);
       if (m && a.textContent.trim().startsWith("@")) return m[1].toLowerCase();
     }
@@ -218,21 +232,22 @@
   }
 
   const statusIdOf = (a) => {
-    const m = a && (a.getAttribute("href") || "").match(/\/status\/(\d+)/);
+    const m = a && (a.getAttribute("href") || a.getAttribute("data-href") || "").match(/\/status\/(\d+)/);
     return m ? m[1] : null;
   };
 
-  // 找 User-Name 对应的推文 ID:时间戳链接一般在头部;详情页主推文的时间在底部
+  // 新版时间线和引用各有独立的 article,详情页主帖的永久链接在正文下方。
   function tweetIdFor(un, article) {
-    const t = un.querySelector('a[href*="/status/"] time');
-    if (t) return statusIdOf(t.closest("a"));
+    const link = un.querySelector('a[href*="/status/"]');
+    if (link) return statusIdOf(link);
     if (!article) return null;
-    const first = article.querySelector('[data-testid="User-Name"]');
-    if (first !== un) return null;
-    for (const time of article.querySelectorAll('a[href*="/status/"] time')) {
-      if (time.closest('article[data-testid="tweet"]') !== article) continue;
-      if (time.closest('div[role="link"]')) continue; // 引用推文
-      return statusIdOf(time.closest("a"));
+    if (article.querySelector(HEAD_SEL) !== un) return null;
+    const cardId = statusIdOf(article.parentElement);
+    if (cardId) return cardId;
+    for (const a of article.querySelectorAll('a[href^="/"][href*="/status/"]')) {
+      if (a.closest("article") !== article || article.contains(a.closest('div[role="link"]'))) continue;
+      if (a.querySelector("time") || a.hasAttribute("data-base-ui-tooltip-trigger") || a.pathname.endsWith("/analytics"))
+        return statusIdOf(a);
     }
     return null;
   }
@@ -245,19 +260,25 @@
   // GraphQL 没拿到时从页面已渲染的数字兜底(纯读 DOM,不发请求)
   function domTweet(article, id, author) {
     if (!article) return null;
-    const own = (sel) => Array.from(article.querySelectorAll(sel)).find((n) => n.closest('article[data-testid="tweet"]') === article);
+    const own = (sel) => Array.from(article.querySelectorAll(sel)).find((n) => n.closest("article") === article);
     const analytics = own(`a[href*="/status/${id}/analytics"]`);
-    const time = own(`a[href*="/status/${id}"] time`) || own("time[datetime]");
-    if (!analytics || !time) return null;
+    const time = own(`a[href*="/status/${id}"] time`);
+    const createdAt = time?.getAttribute("datetime") || P.snowflakeTime(id);
+    if (!analytics || !createdAt) return null;
+    // 详情页的分析链接没有精确数字,操作栏的无障碍文案仍包含完整浏览数。
+    const group = own('[role="group"][aria-label]')?.getAttribute("aria-label") || "";
+    const viewLabel = group.match(/(\d[\d,.\s]*)(?:次观看|次浏览|views?\b)/i);
+    const views = countIn(analytics) || (viewLabel && Number(viewLabel[1].replace(/\D/g, "")));
+    const action = (name) => own(`[data-engagement-action="${name}"] button`);
     const t = {
       id, author: author || "",
-      views: countIn(analytics),
-      likes: countIn(own('button[data-testid="like"], button[data-testid="unlike"]')),
-      retweets: countIn(own('button[data-testid="retweet"], button[data-testid="unretweet"]')),
-      replies: countIn(own('button[data-testid="reply"]')),
+      views,
+      likes: countIn(action("like") || own('button[data-testid="like"], button[data-testid="unlike"]')),
+      retweets: countIn(action("retweet") || own('button[data-testid="retweet"], button[data-testid="unretweet"]')),
+      replies: countIn(action("reply") || own('button[data-testid="reply"]')),
       quotes: 0,
-      bookmarks: countIn(own('button[data-testid="bookmark"], button[data-testid="removeBookmark"]')),
-      createdAt: time.getAttribute("datetime"),
+      bookmarks: countIn(action("bookmark") || own('button[data-testid="bookmark"], button[data-testid="removeBookmark"]')),
+      createdAt,
       fromDom: true,
     };
     return t.views ? t : null;
@@ -265,9 +286,9 @@
 
   // GraphQL 没有正文时读页面上已渲染的正文(只取本条,跳过引用推文);表情图片取 alt
   function domText(article, un) {
-    if (!article || article.querySelector('[data-testid="User-Name"]') !== un) return null;
-    for (const n of article.querySelectorAll('[data-testid="tweetText"]')) {
-      if (n.closest('article[data-testid="tweet"]') !== article) continue;
+    if (!article || article.querySelector(HEAD_SEL) !== un) return null;
+    for (const n of article.querySelectorAll('[data-testid="tweetText"], div[lang][dir="auto"]')) {
+      if (n.closest("article") !== article) continue;
       const quote = n.closest('div[role="link"]');
       if (quote && article.contains(quote)) continue;
       let s = "";
@@ -328,17 +349,32 @@
   // ----- 推文头部 -----
   const placed = new WeakMap(); // User-Name 元素 -> { badge, sig }
 
-  function crowded(un, badge) {
-    for (const n of un.querySelectorAll("*")) {
-      if (n === badge || badge.contains(n)) continue;
+  function trimAll(checks) {
+    let active = [];
+    for (const c of checks) {
+      if (c.badge.childElementCount <= 1) continue;
+      const kids = [];
+      for (const n of c.un.querySelectorAll("*")) {
+        if (n !== c.badge && !c.badge.contains(n)) kids.push(n);
+      }
+      if (kids.length) active.push({ badge: c.badge, kids });
+    }
+    while (active.length) {
+      const drop = [];
+      for (const item of active) {
+        if (item.badge.childElementCount > 1 && isCrowded(item.kids)) drop.push(item);
+      }
+      if (!drop.length) break;
+      for (const item of drop) item.badge.lastElementChild.remove();
+      active = drop.filter((item) => item.badge.childElementCount > 1);
+    }
+  }
+
+  function isCrowded(kids) {
+    for (const n of kids) {
       if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1) return true;
     }
     return false;
-  }
-
-  // 放不下时从末尾收起标签,至少留一个;只删标签内部元素,不改变推文高度
-  function trim(un, badge) {
-    while (badge.childElementCount > 1 && crowded(un, badge)) badge.lastElementChild.remove();
   }
 
   // 被替换的标签如果正挂着悬停卡,一起收起,免得卡片悬空
@@ -356,9 +392,9 @@
 
   // 只做 DOM 写入;自动模式下需要量尺寸收起标签的返回给 render 统一处理
   function decorateTweet(un) {
-    const article = un.closest('article[data-testid="tweet"]');
+    const article = un.closest("article");
     const q = un.closest('div[role="link"]');
-    const inQuote = !!(q && article && article.contains(q));
+    const inQuote = !!(q && article && (article.contains(q) || q.matches('[data-slot="embedded-tweet-frame"]')));
     const handle = handleOf(un);
     const id = tweetIdFor(un, article);
     if (!inQuote && article && article.querySelector(HEAD_SEL) === un) placeDownload(article, id);
@@ -383,12 +419,13 @@
 
     const built = buildBadge(handle, tweet, false, ai, id);
     if (!built) return null;
-    un.append(built.wrap);
+    const row = un.parentElement.matches(".x-middot-group") ? un.parentElement : un;
+    row.append(built.wrap);
     placed.set(un, { badge: built.wrap, sig });
     // 单独一行:CSS 已在头部预留一行,标签绝对定位进去;引用推文里的头部不预留,退回自动模式
     if (settings.layout === "below" && !inQuote) { built.wrap.classList.add("sxa-below"); return null; }
     if (settings.layout === "inline") return null;
-    return { un, badge: built.wrap };
+    return { un: row, badge: built.wrap };
   }
 
   // ----- 关注 / 粉丝列表里的用户行 -----
@@ -416,18 +453,28 @@
   }
 
   // X 有浅色 / 暗蓝 / 纯黑三种背景,自动时按 body 背景亮度同步到 html[data-sxa-theme];设置里强制了就用设置
-  function syncTheme() {
+  let themeSynced = false;
+  let bodyObs = null;
+  function syncTheme(force) {
+    if (!force && themeSynced && document.documentElement.dataset.sxaTheme) return;
     const dark = C.themeIsDark(settings);
     if (dark === null) return;
+    themeSynced = true;
     const theme = dark ? "dark" : "light";
     if (document.documentElement.dataset.sxaTheme !== theme) document.documentElement.dataset.sxaTheme = theme;
+    if (!bodyObs && document.body) {
+      bodyObs = new MutationObserver(() => {
+        if (settings && settings.theme === "auto") syncTheme(true);
+      });
+      bodyObs.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
+    }
   }
 
   // ---------- 增量渲染 ----------
   // 1. MutationObserver 只收集新增节点,从中找出推文头部 / 用户行;
   // 2. IntersectionObserver 维护"视口附近"的元素,只处理这些,屏幕外的等滚到附近再画;
   // 3. 新数据、设置变化、每分钟刷新时只重扫视口附近的元素,不再全页 querySelectorAll。
-  const HEAD_SEL = '[data-testid="User-Name"]';
+  const HEAD_SEL = '[data-testid="User-Name"], article [data-anchor-to-hovered-child]';
   const CELL_SEL = '[data-testid="UserCell"]';
   const TARGET_SEL = `${HEAD_SEL}, ${CELL_SEL}`;
   const OWN_SEL = ".sxa-badge, #sxa-tip, #sxa-hud, .sxa-mc-bar, .sxa-dl-wrap, #sxa-sf-btn, #sxa-sf-panel";
@@ -436,17 +483,32 @@
   const tracked = new Set();   // 已交给 IntersectionObserver 的元素
   const visible = new Set();   // 视口上下 800px 内的元素
   const dirty = new Set();     // 下次渲染需要处理的元素
+  const justTracked = new WeakSet(); // 刚在同步阶段挂载并处理的元素,首次 io 回调若已渲染则跳过重复调度
   const io = new IntersectionObserver((entries) => {
+    let needRender = false;
     for (const en of entries) {
-      if (en.isIntersecting) { visible.add(en.target); dirty.add(en.target); }
-      else visible.delete(en.target);
+      const t = en.target;
+      if (en.isIntersecting) {
+        visible.add(t);
+        if (justTracked.has(t)) {
+          justTracked.delete(t);
+          const alreadyRendered = placed.has(t) || (t.matches(CELL_SEL) && !!t.querySelector(".sxa-badge"));
+          if (!alreadyRendered) { dirty.add(t); needRender = true; }
+        } else {
+          dirty.add(t);
+          needRender = true;
+        }
+      } else {
+        justTracked.delete(t);
+        visible.delete(t);
+      }
     }
-    scheduleRender();
+    if (needRender) scheduleRender();
   }, { rootMargin: "800px 0px" });
 
   function track(el) {
-    if (el.matches(HEAD_SEL) && !el.closest('article[data-testid="tweet"]')) return;
-    if (!tracked.has(el)) { tracked.add(el); io.observe(el); dirty.add(el); return; }
+    if (el.matches(HEAD_SEL) && !el.closest("article")) return;
+    if (!tracked.has(el)) { tracked.add(el); justTracked.add(el); io.observe(el); dirty.add(el); return; }
     if (visible.has(el)) dirty.add(el); // 已在视口附近的元素内容变了,重新检查
   }
 
@@ -465,7 +527,7 @@
     // 视频播放器常晚于推文头部挂载:出现时让所在推文的头部重查一次下载按钮
     if (settings && settings.showDownload) {
       const v = el.matches(VIDEO_SEL) ? el : el.querySelector(VIDEO_SEL);
-      const art = v && v.closest('article[data-testid="tweet"]');
+      const art = v && v.closest("article");
       const head = art && art.querySelector(HEAD_SEL);
       if (head && !art.querySelector(".sxa-dl-wrap")) track(head);
     }
@@ -482,6 +544,8 @@
     for (const n of added.splice(0)) discover(n);
     for (const el of tracked) if (!el.isConnected) untrack(el);
     if (!settings) return;
+    if (!document.documentElement.dataset.sxaLang) syncLang();
+    if (!document.documentElement.dataset.sxaLayout) syncLayout();
     syncTheme();
     if (!settings.tagsEnabled && !settings.showVelocity && !settings.showAiText && !settings.showDownload) {
       dirty.clear();
@@ -502,7 +566,7 @@
       if (el.matches(CELL_SEL)) decorateCell(el);
       else { const c = decorateTweet(el); if (c) checks.push(c); }
     }
-    for (const c of checks) trim(c.un, c.badge);
+    if (checks.length) trimAll(checks);
     updateHud();
   }
 
@@ -514,7 +578,9 @@
   new MutationObserver((muts) => {
     let any = false;
     for (const m of muts) {
+      for (const n of m.removedNodes) if (n.nodeName === "SCRIPT") readInitialScript(n);
       for (const n of m.addedNodes) {
+        if (n.nodeName === "SCRIPT") continue;
         // 自己插入的标签 / 悬停卡 / 工具栏不触发重绘,避免自激
         if (n.nodeType === 1 && n.matches(OWN_SEL)) continue;
         added.push(n);
@@ -633,8 +699,8 @@
   function actionBarOf(article) {
     let bar = null;
     for (const g of article.querySelectorAll('[role="group"]')) {
-      if (g.closest('article[data-testid="tweet"]') !== article) continue;
-      if (!g.querySelector('[data-testid="reply"]')) continue;
+      if (g.closest("article") !== article) continue;
+      if (!g.querySelector('[data-testid="reply"], [data-engagement-action="reply"]')) continue;
       bar = g;
     }
     return bar;
@@ -642,14 +708,34 @@
 
   const hasVideoDom = (article) => !!article.querySelector(VIDEO_SEL);
 
+  // 按同操作栏原生图标实际尺寸同步下载图标大小(时间线 18.75px / 帖子详情页 22.5px)
+  function syncDlSize(bar, wrap) {
+    if (!bar || !wrap || wrap.dataset.sxaDlH) return;
+    const refSvg = bar.querySelector('[data-testid="reply"] svg') || bar.querySelector('button:not(.sxa-dl) svg');
+    if (!refSvg) return;
+    const raw = parseFloat(getComputedStyle(refSvg).height) || refSvg.getBoundingClientRect().height;
+    const h = Math.round(raw * 100) / 100;
+    if (!(h >= 12 && h <= 40)) return;
+    wrap.dataset.sxaDlH = String(h);
+    wrap.style.setProperty("--sxa-dl-icon", h + "px");
+    wrap.style.setProperty("--sxa-dl-btn", (h + 16) + "px");
+  }
+
   function placeDownload(article, id) {
     const old = article.querySelector(".sxa-dl-wrap");
     const want = settings.showDownload && id && (mediaRecord(id) || hasVideoDom(article));
     if (!want) { if (old) old.remove(); return; }
-    if (old && old.dataset.sxaTweet === id) return;
+    if (old && old.dataset.sxaTweet === id) {
+      if (!old.dataset.sxaDlH) syncDlSize(old.parentElement, old);
+      return;
+    }
     if (old) old.remove();
     const bar = actionBarOf(article);
-    if (bar) bar.append(makeDlButton(id));
+    if (bar) {
+      const wrap = makeDlButton(id);
+      bar.append(wrap);
+      syncDlSize(bar, wrap);
+    }
   }
 
   // 弹窗粘贴链接后先问页面缓存
