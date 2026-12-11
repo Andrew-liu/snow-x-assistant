@@ -76,6 +76,13 @@
     return !!me && me === page; // 识别不到自己时宁可不启用
   }
 
+  // 未适配的虚拟列表由 X 按行高定位。隐藏或压缩行会使位置反复重算,
+  // 只在原有的 UserCell 页面启用互关工具。
+  function supportedList() {
+    const col = document.querySelector(COL);
+    return !!col && !col.querySelector("li[data-index]") && !!col.querySelector(CELL_SEL);
+  }
+
   const isDark = () => C.themeIsDark(settings) === true;
 
   // ---------- 用户行 ----------
@@ -576,7 +583,7 @@ html[data-sxa-mc-filter="oneway"] ${COL} :has(> [${HIT_ATTR}] + ${CELL_SEL} ${FO
 
   // ---------- 调度 ----------
   function tick() {
-    const should = settings.mutualEnabled && onOwnFollowingPage();
+    const should = settings.mutualEnabled && onOwnFollowingPage() && supportedList();
     if (!should) { if (mounted) unmount(); return; }
     // 语言变了就重建工具栏;正在取关时不打断,等跑完再换
     if (mounted && !running && mountedLang !== I.lang()) unmount();
@@ -590,7 +597,7 @@ html[data-sxa-mc-filter="oneway"] ${COL} :has(> [${HIT_ATTR}] + ${CELL_SEL} ${FO
   }
 
   new MutationObserver((muts) => {
-    if (!settings.mutualEnabled || (!mounted && !onOwnFollowingPage())) return;
+    if (!settings.mutualEnabled || (!mounted && (!onOwnFollowingPage() || !supportedList()))) return;
     for (const m of muts) {
       const t = m.target;
       if (t.nodeType === 1 && (t.hasAttribute(HOST_ATTR) || t.closest(`[${HIT_ATTR}], .sxa-badge, #sxa-tip, #sxa-hud`))) continue;

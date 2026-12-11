@@ -423,22 +423,22 @@
     hideTip();
   }
 
-  // X 有浅色 / 暗蓝 / 纯黑三种背景,自动时按 body 背景亮度同步到 html[data-sxa-theme];设置里强制了就用设置
+  // 自动模式跟随 X 的页面主题,显式设置优先。
   let themeSynced = false;
-  let bodyObs = null;
+  let themeWatching = false;
   function syncTheme(force) {
+    if (!themeWatching) {
+      themeWatching = true;
+      C.watchPageTheme(() => {
+        if (settings && settings.theme === "auto") syncTheme(true);
+      });
+    }
     if (!force && themeSynced && document.documentElement.dataset.sxaTheme) return;
     const dark = C.themeIsDark(settings);
     if (dark === null) return;
     themeSynced = true;
     const theme = dark ? "dark" : "light";
     if (document.documentElement.dataset.sxaTheme !== theme) document.documentElement.dataset.sxaTheme = theme;
-    if (!bodyObs && document.body) {
-      bodyObs = new MutationObserver(() => {
-        if (settings && settings.theme === "auto") syncTheme(true);
-      });
-      bodyObs.observe(document.body, { attributes: true, attributeFilter: ["style", "class"] });
-    }
   }
 
   // ---------- 增量渲染 ----------
