@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Snow X Assistant",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "在 X 上用统一标签显示粉丝数、内容方向、质量标签、单条推文流速和 AI 文本检测,支持高级搜索筛选、下载推文视频和互关清理。标签只读页面已加载的数据。",
   "minimum_chrome_version": "111",
   "icons": {

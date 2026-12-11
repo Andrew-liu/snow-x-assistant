@@ -45,6 +45,43 @@ test("首屏只解码完整的推文结果,跳过其它数据和不完整的流�
   assert.deepEqual(P.initialTweetBodies(result(body) + ";" + result(body)), [body, body]);
 });
 
+test("资料页独立账号结果和带十六进制转义的推文可同时解析,不改动正文里的字面转义", () => {
+  const profile = JSON.stringify({ data: { user_result_by_screen_name: { result: author } } });
+  const body = JSON.stringify({ data: { post, text: "粉丝 < 1万，示例 \\x3C" } });
+  const encode = (s) => '{kind:"Result.Ok",value:' + JSON.stringify(s).replaceAll("<", "\\x3C") + '}';
+  const bodies = P.initialTweetBodies(encode(profile) + ";" + encode(body));
+  assert.deepEqual(bodies, [profile, body]);
+  assert.equal(P.extract(JSON.parse(bodies[0])).users[0].followers, 2100);
+  assert.equal(P.extract(JSON.parse(bodies[1])).tweets[0].author, "alice");
+});
+
+test("自动布局忽略头像角标溢出,长用户名优先保留粉丝数,整行溢出才继续收起", () => {
+  const window = { SnowXParse: P };
+  runScript("lib/badge.js", { window });
+  const avatar = { clientWidth: 40, scrollWidth: 48 };
+  const handle = { clientWidth: 90, scrollWidth: 90, clientHeight: 20, scrollHeight: 20 };
+  const items = ["sxa-v", "sxa-f", "sxa-r", "sxa-tag"];
+  const row = {
+    clientWidth: 440, scrollWidth: 440,
+    querySelectorAll(sel) { return sel === "*" ? [avatar, handle] : [handle]; },
+  };
+  const badge = {
+    get childElementCount() { return items.length; },
+    get lastElementChild() {
+      return { classList: { contains: (s) => items.at(-1) === s }, remove: () => items.pop() };
+    },
+  };
+  const trim = () => window.SnowXBadge.trimAll([{ row, badge }]);
+  trim();
+  assert.equal(items.length, 4);
+  Object.assign(handle, { clientWidth: 24, scrollWidth: 24, scrollHeight: 60 });
+  trim();
+  assert.deepEqual(items, ["sxa-v", "sxa-f"]);
+  row.scrollWidth = 465;
+  trim();
+  assert.deepEqual(items, ["sxa-v"]);
+});
+
 test("缺少 time 元素时从完整帖子 ID 恢复毫秒时间", () => {
   assert.equal(P.snowflakeTime(id), created);
   assert.equal(P.snowflakeTime("abc"), null);

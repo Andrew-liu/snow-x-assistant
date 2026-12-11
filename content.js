@@ -349,34 +349,6 @@
   // ----- 推文头部 -----
   const placed = new WeakMap(); // User-Name 元素 -> { badge, sig }
 
-  function trimAll(checks) {
-    let active = [];
-    for (const c of checks) {
-      if (c.badge.childElementCount <= 1) continue;
-      const kids = [];
-      for (const n of c.un.querySelectorAll("*")) {
-        if (n !== c.badge && !c.badge.contains(n)) kids.push(n);
-      }
-      if (kids.length) active.push({ badge: c.badge, kids });
-    }
-    while (active.length) {
-      const drop = [];
-      for (const item of active) {
-        if (item.badge.childElementCount > 1 && isCrowded(item.kids)) drop.push(item);
-      }
-      if (!drop.length) break;
-      for (const item of drop) item.badge.lastElementChild.remove();
-      active = drop.filter((item) => item.badge.childElementCount > 1);
-    }
-  }
-
-  function isCrowded(kids) {
-    for (const n of kids) {
-      if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1) return true;
-    }
-    return false;
-  }
-
   // 被替换的标签如果正挂着悬停卡,一起收起,免得卡片悬空
   function dropBadge(b) {
     if (tipFor === b) hideTip();
@@ -395,10 +367,10 @@
     const article = un.closest("article");
     const q = un.closest('div[role="link"]');
     const inQuote = !!(q && article && (article.contains(q) || q.matches('[data-slot="embedded-tweet-frame"]')));
-    const handle = handleOf(un);
     const id = tweetIdFor(un, article);
     if (!inQuote && article && article.querySelector(HEAD_SEL) === un) placeDownload(article, id);
     let tweet = id ? tweets.get(id) : null;
+    const handle = handleOf(un) || tweet?.author;
     if (!tweet && id && settings.showVelocity) {
       tweet = domTweet(article, id, handle);
       if (tweet) tweets.set(id, tweet);
@@ -419,13 +391,12 @@
 
     const built = buildBadge(handle, tweet, false, ai, id);
     if (!built) return null;
-    const row = un.parentElement.matches(".x-middot-group") ? un.parentElement : un;
-    row.append(built.wrap);
+    un.append(built.wrap);
     placed.set(un, { badge: built.wrap, sig });
     // 单独一行:CSS 已在头部预留一行,标签绝对定位进去;引用推文里的头部不预留,退回自动模式
     if (settings.layout === "below" && !inQuote) { built.wrap.classList.add("sxa-below"); return null; }
     if (settings.layout === "inline") return null;
-    return { un: row, badge: built.wrap };
+    return { row: un, badge: built.wrap };
   }
 
   // ----- 关注 / 粉丝列表里的用户行 -----
@@ -474,7 +445,12 @@
   // 1. MutationObserver 只收集新增节点,从中找出推文头部 / 用户行;
   // 2. IntersectionObserver 维护"视口附近"的元素,只处理这些,屏幕外的等滚到附近再画;
   // 3. 新数据、设置变化、每分钟刷新时只重扫视口附近的元素,不再全页 querySelectorAll。
-  const HEAD_SEL = '[data-testid="User-Name"], article [data-anchor-to-hovered-child]';
+  // 时间线以包含时间链接的整行定位。直播头像等变体不一定有悬停锚点,详情页则没有时间行。
+  const HEAD_SEL = [
+    '[data-testid="User-Name"]',
+    'article .x-middot-group:has(> [data-anchor-to-hovered-child], a[href*="/status/"])',
+    'article [data-anchor-to-hovered-child]:not(.x-middot-group *)',
+  ].join(", ");
   const CELL_SEL = '[data-testid="UserCell"]';
   const TARGET_SEL = `${HEAD_SEL}, ${CELL_SEL}`;
   const OWN_SEL = ".sxa-badge, #sxa-tip, #sxa-hud, .sxa-mc-bar, .sxa-dl-wrap, #sxa-sf-btn, #sxa-sf-panel";
@@ -566,7 +542,7 @@
       if (el.matches(CELL_SEL)) decorateCell(el);
       else { const c = decorateTweet(el); if (c) checks.push(c); }
     }
-    if (checks.length) trimAll(checks);
+    if (checks.length) window.SnowXBadge.trimAll(checks);
     updateHud();
   }
 
@@ -578,7 +554,14 @@
   new MutationObserver((muts) => {
     let any = false;
     for (const m of muts) {
-      for (const n of m.removedNodes) if (n.nodeName === "SCRIPT") readInitialScript(n);
+      for (const n of m.removedNodes) {
+        if (n.nodeName === "SCRIPT") readInitialScript(n);
+        // X 有时只重写作者栏的子节点。仅补回仍登记在该行的标签,跳过插件主动替换。
+        if (placed.get(m.target)?.badge === n && m.target.isConnected) {
+          added.push(m.target);
+          any = true;
+        }
+      }
       for (const n of m.addedNodes) {
         if (n.nodeName === "SCRIPT") continue;
         // 自己插入的标签 / 悬停卡 / 工具栏不触发重绘,避免自激
