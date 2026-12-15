@@ -32,6 +32,7 @@
   // 渲染状态(提前声明,数据包和设置回调都会用到)
   let fullPass = false;   // 下一次渲染处理视口附近的全部元素
   let timer = null;
+  let rafId = null;
 
   // 供 following.js 读取 GraphQL 里的关注关系
   window.__sxaUsers = users;
@@ -94,7 +95,7 @@
   // 「单独一行」靠 CSS 在推文头部预留空间,布局模式写到 html[data-sxa-layout];
   // 一个标签功能都没开时不预留
   function syncLayout() {
-    const on = settings.tagsEnabled || settings.showVelocity || settings.showAiText;
+    const on = settings.tagsEnabled || settings.showViews || settings.showVelocity || settings.showAiText;
     if (on) {
       if (document.documentElement.dataset.sxaLayout !== settings.layout)
         document.documentElement.dataset.sxaLayout = settings.layout;
@@ -104,7 +105,7 @@
   function flush() {
     while (pending.length) handleMessage(pending.shift());
     fullPass = true;
-    scheduleRender();
+    render();
   }
 
   // ---------- 数据包 ----------
@@ -113,7 +114,7 @@
     msgCount++;
     if (!settings) { pending.push(body); return; }
     handleMessage(body);
-    scheduleRender();
+    if (fullPass) scheduleRender();
   }
 
   window.addEventListener("message", (e) => {
@@ -371,18 +372,19 @@
     if (!inQuote && article && article.querySelector(HEAD_SEL) === un) placeDownload(article, id);
     let tweet = id ? tweets.get(id) : null;
     const handle = handleOf(un) || tweet?.author;
-    if (!tweet && id && settings.showVelocity) {
+    if (!tweet && id && (settings.showViews || settings.showVelocity)) {
       tweet = domTweet(article, id, handle);
       if (tweet) tweets.set(id, tweet);
     }
     const hasUser = settings.tagsEnabled && handle && users.has(handle);
+    const hasViews = !!(settings.showViews && tweet && tweet.views > 0);
     const hasVel = settings.showVelocity && tweet;
     let ai = null;
     const text = (tweet && tweet.text) || ((settings.showAiText || (settings.tagsEnabled && settings.tags.domain)) ? domText(article, un) : null);
     if (id && handle && text && !domTweetSeen.has(id)) recordTweetDomains(id, handle, text, Date.now());
     if (settings.showAiText && id) ai = aiFor(id, text);
     const hasAi = !!(ai && !ai.short && ai.score > 0);
-    if (!hasUser && !hasVel && !hasAi) { removePlaced(un); return null; }
+    if (!hasUser && !hasViews && !hasVel && !hasAi) { removePlaced(un); return null; }
 
     const sig = sigOf(handle, tweet, false, ai);
     const rec = placed.get(un);
@@ -517,13 +519,14 @@
 
   function render() {
     if (timer) { clearTimeout(timer); timer = null; }
+    if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     for (const n of added.splice(0)) discover(n);
     for (const el of tracked) if (!el.isConnected) untrack(el);
     if (!settings) return;
     if (!document.documentElement.dataset.sxaLang) syncLang();
     if (!document.documentElement.dataset.sxaLayout) syncLayout();
     syncTheme();
-    if (!settings.tagsEnabled && !settings.showVelocity && !settings.showAiText && !settings.showDownload) {
+    if (!settings.tagsEnabled && !settings.showViews && !settings.showVelocity && !settings.showAiText && !settings.showDownload) {
       dirty.clear();
       fullPass = false;
       cleanup();
@@ -547,8 +550,12 @@
   }
 
   function scheduleRender() {
-    if (timer) return;
-    timer = setTimeout(render, 150);
+    if (timer || rafId) return;
+    if (!document.hidden && typeof requestAnimationFrame === "function") {
+      rafId = requestAnimationFrame(() => { rafId = null; render(); });
+    } else {
+      timer = setTimeout(() => { timer = null; render(); }, 16);
+    }
   }
 
   new MutationObserver((muts) => {

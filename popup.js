@@ -113,11 +113,11 @@
     for (const key of Object.keys(P.SKINS)) {
       const name = T("skin." + key);
       const full = Object.assign({}, settings, {
-        skin: key, tagsEnabled: true, showVelocity: true, showFollowers: true, showRatio: false, maxTags: 2,
+        skin: key, tagsEnabled: true, showViews: true, showVelocity: true, showFollowers: true, showRatio: false, maxTags: 2,
       });
       const head = B.build({ user: sampleUser, stat: sampleStat, tweet: tweetAt(rise, now), settings: full, now, compact: false });
 
-      const velOnly = Object.assign({}, full, { tagsEnabled: false });
+      const velOnly = Object.assign({}, full, { tagsEnabled: false, showViews: false });
       const levels = B.el("span", "sxa-badge");
       levels.dataset.sxaSkin = key;
       for (const per of samples) {
@@ -142,7 +142,7 @@
       const lv = B.el("span", "skin-levels");
       lv.append(B.el("span", "skin-cap", T("skin.capVel")), levels);
 
-      const aiOnly = Object.assign({}, full, { tagsEnabled: false, showVelocity: false, showAiText: true });
+      const aiOnly = Object.assign({}, full, { tagsEnabled: false, showViews: false, showVelocity: false, showAiText: true });
       const aiRow = B.el("span", "sxa-badge");
       aiRow.dataset.sxaSkin = key;
       for (const sc of [12, 58, 86]) {

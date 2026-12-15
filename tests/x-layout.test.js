@@ -39,10 +39,11 @@ test("作者精简字段不影响流速,没有粉丝数时不伪造账号标签"
 test("首屏只解码完整的推文结果,跳过其它数据和不完整的流式脚本", () => {
   const body = JSON.stringify({ data: { search_by_raw_query: { result: post } } });
   const result = (s) => '{kind:"Result.Ok",value:' + JSON.stringify(s) + '}';
+  const relay = (s) => '{kind:0,value:' + JSON.stringify(s) + '}';
   const source = "throw Error(); " + result('{"data":{"viewer":{}}}') + ";" + result(body);
   assert.deepEqual(P.initialTweetBodies(source.slice(0, -12)), []);
   assert.deepEqual(P.initialTweetBodies(source), [body]);
-  assert.deepEqual(P.initialTweetBodies(result(body) + ";" + result(body)), [body, body]);
+  assert.deepEqual(P.initialTweetBodies(result(body) + ";" + relay(body)), [body, body]);
 });
 
 test("资料页独立账号结果和带十六进制转义的推文可同时解析,不改动正文里的字面转义", () => {
@@ -80,6 +81,57 @@ test("自动布局忽略头像角标溢出,长用户名优先保留粉丝数,整
   row.scrollWidth = 465;
   trim();
   assert.deepEqual(items, ["sxa-v"]);
+});
+
+test("曝光量默认开启且排在流速前面,空间不足时作为最高优先级最后保留", () => {
+  const s = P.mergeSettings();
+  assert.equal(s.showViews, true);
+  assert.equal(P.mergeSettings({ showViews: false }).showViews, false);
+
+  function mkNode(tag) {
+    return {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      dataset: {},
+      children: [],
+      attrs: {},
+      setAttribute(k, v) { this.attrs[k] = v; if (k === "class") this.className = v; },
+      append(...nodes) { this.children.push(...nodes); },
+      get childElementCount() { return this.children.length; },
+    };
+  }
+  const window = { SnowXParse: P, SnowXI18n: require("../lib/i18n.js") };
+  window.SnowXI18n.setLang("zh");
+  const document = { createElement: mkNode, createElementNS: (_, tag) => mkNode(tag) };
+  runScript("lib/badge.js", { window, document });
+
+  const built = window.SnowXBadge.build({
+    user: { handle: "a", bio: "", followers: 12000, following: 100, followedBy: true, iFollow: true },
+    tweet: { id, views: 25600, createdAt: created },
+    settings: s,
+    now: created + 3600e3,
+  });
+  const classes = built.wrap.children.map((c) => c.className);
+  assert.equal(classes[0], "sxa-p sxa-vw");
+  assert.equal(classes[1], "sxa-p sxa-v");
+  assert.equal(built.wrap.children[0].textContent || built.wrap.children[0].children[1].textContent, "2.56万");
+
+  // 整行溢出时依次收起次要标签和流速,最后只保留曝光量
+  const items = ["sxa-vw", "sxa-v", "sxa-f", "sxa-r", "sxa-tag"];
+  const handle = { clientWidth: 24, scrollWidth: 24, clientHeight: 20, scrollHeight: 60 };
+  const row = { clientWidth: 440, scrollWidth: 440, querySelectorAll: () => [handle] };
+  const badge = {
+    get childElementCount() { return items.length; },
+    get lastElementChild() {
+      return { classList: { contains: (c) => items.at(-1) === c }, remove: () => items.pop() };
+    },
+  };
+  window.SnowXBadge.trimAll([{ row, badge }]);
+  assert.deepEqual(items, ["sxa-vw", "sxa-v", "sxa-f"]);
+  row.scrollWidth = 480;
+  window.SnowXBadge.trimAll([{ row, badge }]);
+  assert.deepEqual(items, ["sxa-vw"]);
 });
 
 test("缺少 time 元素时从完整帖子 ID 恢复毫秒时间", () => {
