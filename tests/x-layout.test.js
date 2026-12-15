@@ -134,6 +134,40 @@ test("曝光量默认开启且排在流速前面,空间不足时作为最高优�
   assert.deepEqual(items, ["sxa-vw"]);
 });
 
+test("引用推文作者名不在 a 标签内且被压成 0 宽时,自动收起标签恢复作者名显示", () => {
+  const window = { SnowXParse: P };
+  runScript("lib/badge.js", { window });
+  const items = ["sxa-vw", "sxa-v", "sxa-f", "sxa-r", "sxa-tag", "sxa-tag"];
+  const name = { textContent: "PixVerse", clientWidth: 0, scrollWidth: 63, clientHeight: 20, scrollHeight: 20 };
+  const handle = { textContent: "@PixVerse", clientWidth: 0, scrollWidth: 13, clientHeight: 20, scrollHeight: 180 };
+  const row = {
+    clientWidth: 541, scrollWidth: 541,
+    querySelectorAll(sel) {
+      assert.equal(sel, '[dir="auto"], [dir="ltr"]');
+      return [name, handle];
+    },
+  };
+  const badge = {
+    contains: () => false,
+    get childElementCount() { return items.length; },
+    get lastElementChild() {
+      return {
+        classList: { contains: (c) => items.at(-1) === c },
+        remove: () => {
+          items.pop();
+          // 收起 3 个标签后作者名与 @handle 恢复完整宽度
+          if (items.length <= 3) {
+            Object.assign(name, { clientWidth: 63, scrollWidth: 63 });
+            Object.assign(handle, { clientWidth: 75, scrollWidth: 75, scrollHeight: 20 });
+          }
+        },
+      };
+    },
+  };
+  window.SnowXBadge.trimAll([{ row, badge }]);
+  assert.deepEqual(items, ["sxa-vw", "sxa-v", "sxa-f"]);
+});
+
 test("缺少 time 元素时从完整帖子 ID 恢复毫秒时间", () => {
   assert.equal(P.snowflakeTime(id), created);
   assert.equal(P.snowflakeTime("abc"), null);
