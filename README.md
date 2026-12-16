@@ -24,7 +24,7 @@
 ## 宣传视频
 
 <p align="center">
-  <img src="docs/images/promo-demo.webp" width="100%" alt="Snow X Assistant v0.9.10 昼夜双极宣传视频动态预览" />
+  <img src="docs/images/promo-demo.webp" width="100%" alt="Snow X Assistant v1.0.0 昼夜双极宣传视频动态预览" />
 </p>
 <p align="center">
   <sub>动态预览（WebP 自动循环） · <a href="docs/images/promo.mp4">观看完整 720p 高清宣传片（含 Gemini Lyria 原创配乐与同调性音效 · promo.mp4）</a></sub>
