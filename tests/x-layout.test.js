@@ -168,6 +168,31 @@ test("引用推文作者名不在 a 标签内且被压成 0 宽时,自动收起�
   assert.deepEqual(items, ["sxa-vw", "sxa-v", "sxa-f"]);
 });
 
+test("短中文昵称被挤到截断(小于 48px)时继续收起直到昵称完整显示", () => {
+  const window = { SnowXParse: P };
+  runScript("lib/badge.js", { window });
+  const items = ["sxa-vw", "sxa-v", "sxa-f", "sxa-r", "sxa-tag"];
+  const name = { textContent: "雪瑜", clientWidth: 15, scrollWidth: 30, clientHeight: 20, scrollHeight: 20 };
+  const handle = { textContent: "@xueyu1125", clientWidth: 34, scrollWidth: 34, clientHeight: 20, scrollHeight: 60 };
+  const row = { clientWidth: 385, scrollWidth: 385, querySelectorAll: () => [name, handle] };
+  const badge = {
+    contains: () => false,
+    get childElementCount() { return items.length; },
+    get lastElementChild() {
+      return {
+        classList: { contains: (c) => items.at(-1) === c },
+        remove: () => {
+          items.pop();
+          if (items.length <= 2) Object.assign(name, { clientWidth: 30, scrollWidth: 30 });
+          else if (items.length === 3) Object.assign(name, { clientWidth: 25, scrollWidth: 30 });
+        },
+      };
+    },
+  };
+  window.SnowXBadge.trimAll([{ row, badge }]);
+  assert.deepEqual(items, ["sxa-vw", "sxa-v"]);
+});
+
 test("缺少 time 元素时从完整帖子 ID 恢复毫秒时间", () => {
   assert.equal(P.snowflakeTime(id), created);
   assert.equal(P.snowflakeTime("abc"), null);

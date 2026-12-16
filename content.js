@@ -349,6 +349,32 @@
 
   // ----- 推文头部 -----
   const placed = new WeakMap(); // User-Name 元素 -> { badge, sig }
+  const roWatched = new Set();
+  const rowRo = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => {
+    if (!settings || settings.layout === "inline") return;
+    const checks = [];
+    for (const en of entries) {
+      const un = en.target;
+      const rec = placed.get(un);
+      if (!rec || !rec.badge.isConnected) { unwatchRow(un); continue; }
+      if (rec.badge.classList.contains("sxa-below")) continue;
+      if (rec.badge.childElementCount > 1) checks.push({ row: un, badge: rec.badge });
+    }
+    if (checks.length) window.SnowXBadge.trimAll(checks);
+  }) : null;
+  function watchRow(un) {
+    if (!rowRo || roWatched.has(un)) return;
+    roWatched.add(un);
+    rowRo.observe(un);
+  }
+  function unwatchRow(un) {
+    if (!rowRo || !roWatched.has(un)) return;
+    roWatched.delete(un);
+    rowRo.unobserve(un);
+  }
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => { if (settings) { fullPass = true; scheduleRender(); } }).catch(() => {});
+  }
 
   // 被替换的标签如果正挂着悬停卡,一起收起,免得卡片悬空
   function dropBadge(b) {
@@ -357,6 +383,7 @@
   }
 
   function removePlaced(un) {
+    unwatchRow(un);
     const rec = placed.get(un);
     if (!rec) return;
     dropBadge(rec.badge);
@@ -388,7 +415,13 @@
 
     const sig = sigOf(handle, tweet, false, ai);
     const rec = placed.get(un);
-    if (rec && rec.badge.isConnected && rec.sig === sig) return null;
+    if (rec && rec.badge.isConnected && rec.sig === sig) {
+      if (settings.layout !== "inline" && !rec.badge.classList.contains("sxa-below") && rec.badge.childElementCount > 1) {
+        watchRow(un);
+        return { row: un, badge: rec.badge };
+      }
+      return null;
+    }
     removePlaced(un);
 
     const built = buildBadge(handle, tweet, false, ai, id);
@@ -398,6 +431,7 @@
     // 单独一行:CSS 已在头部预留一行,标签绝对定位进去;引用推文里的头部不预留,退回自动模式
     if (settings.layout === "below" && !inQuote) { built.wrap.classList.add("sxa-below"); return null; }
     if (settings.layout === "inline") return null;
+    watchRow(un);
     return { row: un, badge: built.wrap };
   }
 
@@ -421,6 +455,7 @@
   }
 
   function cleanup() {
+    for (const un of [...roWatched]) unwatchRow(un);
     document.querySelectorAll(".sxa-badge").forEach((b) => b.remove());
     hideTip();
   }
@@ -492,6 +527,7 @@
 
   function untrack(el) {
     io.unobserve(el);
+    unwatchRow(el);
     tracked.delete(el);
     visible.delete(el);
   }
