@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.2 (2026-12-17)
+
+- **性能优化**（感谢 [@huangweijie1](https://github.com/huangweijie1) 贡献 [#1](https://github.com/Andrew-liu/snow-x-assistant/pull/1)）：
+  - `lib/parse.js`：`initialTweetBodies` 改用线性 `indexOf` + 引号状态扫描替代大正则，并在无 `\x` 转义时跳过 `replace`，显著降低数 MB 级首屏 SSR 水合脚本的解析耗时。
+  - `content.js`：`MutationObserver` 统一合帧到 `scheduleRender()`（`requestAnimationFrame`），消除首屏水合与快速滚动时的反复同步重排（Layout Thrashing）。
+  - `content.js`：`readInitialScript` 使用 `WeakMap` 按脚本文本长度去重，避免 `DOMContentLoaded` 与脚本自移除之间重复扫描同一完整脚本。
+  - `content.js`：`discover()` 对无子元素的叶子节点短路 `querySelectorAll` / `querySelector`，减少高频 DOM 变更时的无效遍历。
+
 ## 1.1.1 (2026-12-17)
 
 - **新增推文曝光量展示位置开关（标签样式 / 原操作栏位置）**：
