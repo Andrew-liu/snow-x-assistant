@@ -113,7 +113,7 @@
     for (const key of Object.keys(P.SKINS)) {
       const name = T("skin." + key);
       const full = Object.assign({}, settings, {
-        skin: key, tagsEnabled: true, showViews: true, showVelocity: true, showFollowers: true, showRatio: false, maxTags: 2,
+        skin: key, tagsEnabled: true, showViews: true, viewsPlacement: "badge", showVelocity: true, showFollowers: true, showRatio: false, maxTags: 2,
       });
       const head = B.build({ user: sampleUser, stat: sampleStat, tweet: tweetAt(rise, now), settings: full, now, compact: false });
 
@@ -302,8 +302,33 @@
   function dlRefresh() {
     if (dlMsg) setStatus(dlMsg.key, dlMsg.vars, dlMsg.kind);
     renderDl();
+    syncMdPermBtn();
   }
   onLangChange = dlRefresh;
+
+  // ---------- 可选跨站图床权限 (X 长文 Markdown 导入) ----------
+  const mdPermBtn = document.getElementById("mdPermBtn");
+  let mdPermGranted = false;
+  function syncMdPermBtn() {
+    if (!mdPermBtn) return;
+    if (!chrome.permissions || !chrome.permissions.contains) { mdPermBtn.hidden = true; return; }
+    chrome.permissions.contains({ origins: ["https://*/*"] }, (ok) => {
+      void chrome.runtime.lastError;
+      mdPermGranted = !!ok;
+      mdPermBtn.textContent = T(mdPermGranted ? "md.perm.granted" : "md.perm.grant");
+    });
+  }
+  if (mdPermBtn) {
+    syncMdPermBtn();
+    mdPermBtn.addEventListener("click", () => {
+      if (!chrome.permissions) return;
+      if (mdPermGranted) {
+        chrome.permissions.remove({ origins: ["https://*/*"] }, () => { void chrome.runtime.lastError; syncMdPermBtn(); });
+      } else {
+        chrome.permissions.request({ origins: ["https://*/*"] }, () => { void chrome.runtime.lastError; syncMdPermBtn(); });
+      }
+    });
+  }
 
   dlForm.addEventListener("submit", (e) => { e.preventDefault(); resolveInput(); });
   dlInput.addEventListener("paste", () => setTimeout(() => { if (P.tweetIdFromInput(dlInput.value)) resolveInput(); }, 0));

@@ -56,9 +56,18 @@
 
     <section class="card">
       <label class="row head">
-        <span class="label"><b data-i18n="views.title">推文曝光量</b><small data-i18n="views.desc">显示推文总曝光量,最高优先级,排在流速前面</small></span>
+        <span class="label"><b data-i18n="views.title">推文曝光量</b><small data-i18n="views.desc">还原推文总曝光量，支持展示在标签行或底部原操作栏</small></span>
         <input type="checkbox" class="switch" data-key="showViews">
       </label>
+      <div class="group" data-depends="showViews">
+        <div class="row col">
+          <span class="label" data-i18n="views.pos">展示位置</span>
+          <div class="seg">
+            <label><input type="radio" name="viewsPlacement" data-key="viewsPlacement" value="badge"><span data-i18n="views.pos.badge">标签样式</span></label>
+            <label><input type="radio" name="viewsPlacement" data-key="viewsPlacement" value="actionBar"><span data-i18n="views.pos.bar">原操作栏位置</span></label>
+          </div>
+        </div>
+      </div>
     </section>
 
     <section class="card">
@@ -91,6 +100,32 @@
         <span class="label"><b data-i18n="sf.toggle">高级搜索筛选</b><small data-i18n="sf.toggle.desc">在 X 搜索框旁显示「高级搜索」按钮(或按 Ctrl+Shift+F),可视化组合过滤规则</small></span>
         <input type="checkbox" class="switch" data-key="showSearchFilter">
       </label>
+    </section>
+
+    <section class="card">
+      <label class="row head">
+        <span class="label"><b data-i18n="md.toggle">X 长文 Markdown 导入</b><small data-i18n="md.toggle.desc">在 X 长文编辑器支持直接粘贴 / 拖入 .md 文件，流水线并发上传图片、表格转图、代码块与推文嵌入</small></span>
+        <input type="checkbox" class="switch" data-key="mdImportEnabled">
+      </label>
+      <div class="group" data-depends="mdImportEnabled">
+        <label class="row"><span class="label"><span data-i18n="md.autoPaste">正文粘贴自动识别</span><small data-i18n="md.autoPaste.desc">在 X 长文编辑器内粘贴 Markdown 时自动排版并导入</small></span><input type="checkbox" class="switch" data-key="mdAutoPaste"></label>
+        <div class="row col">
+          <span class="label" data-i18n="md.opt.table">表格渲染</span>
+          <div class="seg">
+            <label><input type="radio" name="mdTableMode" data-key="mdTableMode" value="image"><span data-i18n="md.table.image">高清 PNG 图</span></label>
+            <label><input type="radio" name="mdTableMode" data-key="mdTableMode" value="markdown"><span data-i18n="md.table.markdown">Markdown 块</span></label>
+          </div>
+        </div>
+        <label class="row"><span class="label" data-i18n="md.opt.title">提取标题</span><input type="checkbox" class="switch" data-key="mdExtractTitle"></label>
+        <label class="row"><span class="label" data-i18n="md.opt.cover">提取封面</span><input type="checkbox" class="switch" data-key="mdExtractCover"></label>
+        <div class="row">
+          <span class="label"><span data-i18n="md.perm">跨站图床读取权限</span><small data-i18n="md.perm.desc">可选授权：仅在外部图床拒绝 CORS 直连时通过后台拉取图片（屏蔽内网地址）</small></span>
+          <button type="button" id="mdPermBtn" class="pill-link" data-i18n="md.perm.grant">按需授权</button>
+        </div>
+        <div class="row">
+          <a class="pill-link" href="https://x.com/compose/articles" target="_blank" rel="noopener noreferrer" data-i18n="md.openEditor">打开 X 长文编辑器 ↗</a>
+        </div>
+      </div>
     </section>
 
     <section class="card">

@@ -78,6 +78,9 @@
       fullPass = true;
       if (!s.showDownload) document.querySelectorAll(".sxa-dl-wrap").forEach((b) => b.remove());
       else document.querySelectorAll(".sxa-dl").forEach((b) => { if (!b.dataset.state) b.title = T("dl.btn"); });
+      if (!s.showViews || s.viewsPlacement !== "actionBar") {
+        document.querySelectorAll(".sxa-bar-vw-wrap").forEach((b) => b.remove());
+      }
       syncLang();
       syncLayout();
       syncTheme(true);
@@ -95,7 +98,8 @@
   // 「单独一行」靠 CSS 在推文头部预留空间,布局模式写到 html[data-sxa-layout];
   // 一个标签功能都没开时不预留
   function syncLayout() {
-    const on = settings.tagsEnabled || settings.showViews || settings.showVelocity || settings.showAiText;
+    const badgeViews = settings.showViews && settings.viewsPlacement !== "actionBar";
+    const on = settings.tagsEnabled || badgeViews || settings.showVelocity || settings.showAiText;
     if (on) {
       if (document.documentElement.dataset.sxaLayout !== settings.layout)
         document.documentElement.dataset.sxaLayout = settings.layout;
@@ -396,15 +400,17 @@
     const q = un.closest('div[role="link"]');
     const inQuote = !!(q && article && (article.contains(q) || q.matches('[data-slot="embedded-tweet-frame"]')));
     const id = tweetIdFor(un, article);
-    if (!inQuote && article && article.querySelector(HEAD_SEL) === un) placeDownload(article, id);
+    const isMainHead = !inQuote && article && article.querySelector(HEAD_SEL) === un;
+    if (isMainHead) placeDownload(article, id);
     let tweet = id ? tweets.get(id) : null;
     const handle = handleOf(un) || tweet?.author;
     if (!tweet && id && (settings.showViews || settings.showVelocity)) {
       tweet = domTweet(article, id, handle);
       if (tweet) tweets.set(id, tweet);
     }
+    if (isMainHead) placeViews(article, id, tweet, handle);
     const hasUser = settings.tagsEnabled && handle && users.has(handle);
-    const hasViews = !!(settings.showViews && tweet && tweet.views > 0);
+    const hasViews = !!(settings.showViews && settings.viewsPlacement !== "actionBar" && tweet && tweet.views > 0);
     const hasVel = settings.showVelocity && tweet;
     let ai = null;
     const text = (tweet && tweet.text) || ((settings.showAiText || (settings.tagsEnabled && settings.tags.domain)) ? domText(article, un) : null);
@@ -456,7 +462,7 @@
 
   function cleanup() {
     for (const un of [...roWatched]) unwatchRow(un);
-    document.querySelectorAll(".sxa-badge").forEach((b) => b.remove());
+    document.querySelectorAll(".sxa-badge, .sxa-bar-vw-wrap").forEach((b) => b.remove());
     hideTip();
   }
 
@@ -475,7 +481,14 @@
     if (dark === null) return;
     themeSynced = true;
     const theme = dark ? "dark" : "light";
-    if (document.documentElement.dataset.sxaTheme !== theme) document.documentElement.dataset.sxaTheme = theme;
+    if (document.documentElement.dataset.sxaTheme !== theme) {
+      document.documentElement.dataset.sxaTheme = theme;
+      barMetricsCache.clear();
+      document.querySelectorAll(".sxa-bar-vw-wrap").forEach((w) => {
+        delete w.dataset.sxaBvwStyled;
+        w.style.removeProperty("--sxa-bvw-color");
+      });
+    }
   }
 
   // ---------- 增量渲染 ----------
@@ -490,7 +503,7 @@
   ].join(", ");
   const CELL_SEL = '[data-testid="UserCell"]';
   const TARGET_SEL = `${HEAD_SEL}, ${CELL_SEL}`;
-  const OWN_SEL = ".sxa-badge, #sxa-tip, #sxa-hud, .sxa-mc-bar, .sxa-dl-wrap, #sxa-sf-btn, #sxa-sf-panel";
+  const OWN_SEL = ".sxa-badge, #sxa-tip, #sxa-hud, .sxa-mc-bar, .sxa-dl-wrap, .sxa-bar-vw-wrap, #sxa-sf-btn, #sxa-sf-panel";
   const VIDEO_SEL = '[data-testid="videoPlayer"], [data-testid="videoComponent"], video';
   const added = [];            // 待检查的新增节点
   const tracked = new Set();   // 已交给 IntersectionObserver 的元素
@@ -762,6 +775,221 @@
       bar.append(wrap);
       syncDlSize(bar, wrap);
     }
+  }
+
+  // ---------- 原操作栏曝光量还原(仅限新版 X UI) ----------
+  // 仅在新版 X(data-engagement-action)隐藏曝光量时还原到点赞与书签之间;老版 X 自带原生曝光位,绝不重复插入。
+  // 通过遍历同行按钮内真实数字文本节点的计算样式(字体/字号/字重/行高/字距/间距/配色),实现与点赞/回复像素级一致。
+  const barMetricsCache = new Map(); // `${theme}|${iconH}` -> { ff, fs, fw, lh, ls, fvn, color, gap, ic, circle }
+
+  function viewsBarIcon() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M8.75 21V3h2v18h-2zM18 21V8.5h2V21h-2zM4 21l.004-10h2L6 21H4zm9.248 0v-7h2v7h-2z");
+    svg.append(path);
+    return svg;
+  }
+
+  function directChildOf(bar, el) {
+    let cur = el;
+    while (cur && cur.parentElement && cur.parentElement !== bar) cur = cur.parentElement;
+    return cur && cur.parentElement === bar ? cur : null;
+  }
+
+  // 严格判定新版 X 操作栏:包含 data-engagement-action 且不含老版 data-testid="reply"/"like"
+  function isNewXActionBar(bar) {
+    if (!bar) return false;
+    return !!bar.querySelector('[data-engagement-action="reply"], [data-engagement-action="like"]') &&
+      !bar.querySelector('[data-testid="reply"], [data-testid="like"], [data-testid="unlike"]');
+  }
+
+  function hasNativeViewsInBar(bar) {
+    if (!bar) return false;
+    if (bar.querySelector('[data-engagement-action="views"], [data-engagement-action="analytics"]')) return true;
+    for (const a of bar.querySelectorAll('a[href*="/analytics"]')) {
+      if (a.closest(".sxa-bar-vw-wrap")) continue;
+      const r = a.getBoundingClientRect();
+      if (r.width > 4 && r.height > 4) return true;
+    }
+    return false;
+  }
+
+  // 定位操作栏按钮里直接承载数字的叶子元素(避免取到外层容器偏大的继承字号/字体)
+  function findDigitLeaf(container) {
+    if (!container) return null;
+    const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const txt = (node.nodeValue || "").trim();
+      if (!txt || !/\d/.test(txt)) continue;
+      const el = node.parentElement;
+      if (!el || el.closest(".sxa-bar-vw-wrap")) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return el;
+    }
+    return null;
+  }
+
+  function applyBarMetrics(wrap, m) {
+    if (!wrap || !m) return;
+    if (m.ic) {
+      wrap.dataset.sxaBvwH = String(m.ic);
+      wrap.style.setProperty("--sxa-bvw-ic", m.ic + "px");
+      wrap.style.setProperty("--sxa-bvw-circle", (m.ic + 16) + "px");
+    }
+    if (m.ff) wrap.style.setProperty("--sxa-bvw-ff", m.ff);
+    if (m.fs) wrap.style.setProperty("--sxa-bvw-fs", m.fs);
+    if (m.fw) wrap.style.setProperty("--sxa-bvw-fw", m.fw);
+    if (m.lh) wrap.style.setProperty("--sxa-bvw-lh", m.lh);
+    if (m.ls) wrap.style.setProperty("--sxa-bvw-ls", m.ls);
+    if (m.fvn) wrap.style.setProperty("--sxa-bvw-fvn", m.fvn);
+    if (m.color) wrap.style.setProperty("--sxa-bvw-color", m.color);
+    if (m.gap !== undefined && m.gap !== null) wrap.style.setProperty("--sxa-bvw-gap", m.gap + "px");
+    if (m.hasText) wrap.dataset.sxaBvwStyled = "1";
+  }
+
+  function syncBarViewsStyle(bar, wrap, refSlot) {
+    if (!bar || !wrap) return;
+    const replyBox = bar.querySelector('[data-engagement-action="reply"]');
+    const refSvg =
+      (replyBox && replyBox.querySelector("svg")) ||
+      (refSlot && refSlot.querySelector("svg")) ||
+      bar.querySelector('button:not(.sxa-dl):not(.sxa-bar-vw) svg');
+
+    let ic = 0;
+    if (refSvg) {
+      const raw = parseFloat(getComputedStyle(refSvg).height) || refSvg.getBoundingClientRect().height;
+      const h = Math.round(raw * 100) / 100;
+      if (h >= 12 && h <= 40) ic = h;
+    }
+
+    const themeKey = (document.documentElement.dataset.sxaTheme || "light") + "|" + (ic || 18.75);
+    const metrics = Object.assign({}, barMetricsCache.get(themeKey) || {});
+    if (ic) metrics.ic = ic;
+
+    // 按回复 → 转发 → 点赞 → 收藏顺序找第一个带真实数字的按钮,提取其字体/字号/字重/行高/间距与中性色
+    for (const act of ["reply", "retweet", "like", "bookmark"]) {
+      const box = bar.querySelector(`[data-engagement-action="${act}"]`);
+      if (!box) continue;
+      const leaf = findDigitLeaf(box);
+      if (!leaf) continue;
+      const cs = getComputedStyle(leaf);
+      const fs = parseFloat(cs.fontSize);
+      if (cs.fontFamily) metrics.ff = cs.fontFamily;
+      if (fs >= 10 && fs <= 24) metrics.fs = cs.fontSize;
+      if (cs.fontWeight) metrics.fw = cs.fontWeight;
+      if (cs.lineHeight && cs.lineHeight !== "normal") metrics.lh = cs.lineHeight;
+      if (cs.letterSpacing) metrics.ls = cs.letterSpacing;
+      if (cs.fontVariantNumeric) metrics.fvn = cs.fontVariantNumeric;
+      const btn = leaf.closest("button");
+      const active = !!(btn && (btn.getAttribute("aria-pressed") === "true" || btn.getAttribute("data-active") === "true"));
+      if (!active && act === "reply" && cs.color && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(cs.color)) {
+        metrics.color = cs.color;
+      } else if (!metrics.color && !active && cs.color && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(cs.color)) {
+        metrics.color = cs.color;
+      }
+      const boxSvg = box.querySelector("svg");
+      if (boxSvg) {
+        const sr = boxSvg.getBoundingClientRect();
+        const lr = leaf.getBoundingClientRect();
+        const g = Math.round((lr.left - sr.right) * 10) / 10;
+        if (g >= 0 && g <= 14) metrics.gap = g;
+      }
+      metrics.hasText = true;
+      barMetricsCache.set(themeKey, metrics);
+      // 回填本页此前因 0 互动尚未拿到真实字体的曝光节点
+      document.querySelectorAll('.sxa-bar-vw-wrap:not([data-sxa-bvw-styled="1"])').forEach((w) => {
+        if (w !== wrap && (!w.dataset.sxaBvwH || Number(w.dataset.sxaBvwH) === metrics.ic)) applyBarMetrics(w, metrics);
+      });
+      break;
+    }
+
+    // 若本条全为 0 互动,仍取 reply 按钮的图标颜色作为兜底
+    if (!metrics.color && replyBox) {
+      const rBtn = replyBox.querySelector("button") || replyBox;
+      const c = getComputedStyle(rBtn).color;
+      if (c && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(c)) metrics.color = c;
+    }
+
+    applyBarMetrics(wrap, metrics);
+
+    if (refSlot) {
+      const fg = parseFloat(getComputedStyle(refSlot).flexGrow);
+      wrap.classList.toggle("sxa-bar-vw-grow", Number.isFinite(fg) && fg > 0);
+    }
+  }
+
+  function makeBarViews(id, handle, numText, tipText) {
+    const wrap = E("div", "sxa-bar-vw-wrap");
+    wrap.dataset.sxaTweet = id;
+    const btn = E("button", "sxa-bar-vw");
+    btn.type = "button";
+    btn.title = tipText;
+    btn.setAttribute("aria-label", tipText);
+    if (handle) btn.dataset.sxaHandle = handle;
+    btn.dataset.sxaTweet = id;
+    const ic = E("span", "sxa-bar-vw-ic");
+    ic.append(viewsBarIcon());
+    const num = E("span", "sxa-bar-vw-n", numText);
+    btn.append(ic, num);
+    C.stopEvents(wrap, ["mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend", "mouseover", "mouseout", "pointerover", "pointerout"]);
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    btn.addEventListener("mouseenter", () => showTip(btn));
+    btn.addEventListener("mouseleave", hideTip);
+    wrap.append(btn);
+    return wrap;
+  }
+
+  function ownBarViews(article) {
+    for (const el of article.querySelectorAll(".sxa-bar-vw-wrap")) {
+      if (el.closest("article") === article) return el;
+    }
+    return null;
+  }
+
+  function placeViews(article, id, tweet, handle) {
+    const old = ownBarViews(article);
+    const want = !!(settings.showViews && settings.viewsPlacement === "actionBar" && id && tweet && tweet.views > 0);
+    if (!want) { if (old) old.remove(); return; }
+    const bar = actionBarOf(article);
+    // 严格限定仅在新版 X UI 且操作栏尚无原生曝光项时插入,彻底避免老版 X 重叠
+    if (!bar || !isNewXActionBar(bar) || hasNativeViewsInBar(bar)) { if (old) old.remove(); return; }
+
+    const numText = P.fmtActionViews(tweet.views, I.lang());
+    const tipText = T("b.views", { n: Math.round(tweet.views).toLocaleString() });
+    const likeEl = bar.querySelector('[data-engagement-action="like"]');
+    const replyEl = bar.querySelector('[data-engagement-action="reply"]');
+    const bmEl = bar.querySelector('[data-engagement-action="bookmark"]');
+    const likeSlot = directChildOf(bar, likeEl);
+    const replySlot = directChildOf(bar, replyEl);
+    const bmSlot = directChildOf(bar, bmEl);
+
+    if (old && old.dataset.sxaTweet === id && old.parentElement === bar) {
+      const btn = old.querySelector(".sxa-bar-vw");
+      const num = old.querySelector(".sxa-bar-vw-n");
+      if (num && num.textContent !== numText) num.textContent = numText;
+      if (btn) {
+        if (btn.title !== tipText) { btn.title = tipText; btn.setAttribute("aria-label", tipText); }
+        if (handle) btn.dataset.sxaHandle = handle;
+      }
+      if (!old.dataset.sxaBvwStyled) syncBarViewsStyle(bar, old, replySlot || likeSlot);
+      return;
+    }
+
+    if (old) old.remove();
+    const wrap = makeBarViews(id, handle, numText, tipText);
+    if (likeSlot) likeSlot.after(wrap);
+    else if (bmSlot) bar.insertBefore(wrap, bmSlot);
+    else {
+      const dl = bar.querySelector(".sxa-dl-wrap");
+      if (dl && dl.parentElement === bar) bar.insertBefore(wrap, dl);
+      else bar.append(wrap);
+    }
+    syncBarViewsStyle(bar, wrap, replySlot || likeSlot);
   }
 
   // 弹窗粘贴链接后先问页面缓存

@@ -239,3 +239,39 @@ test("高级搜索按钮被 X 移除再创建时,同一搜索框仍能定位", (
   assert.equal(button.style.left, "300px");
   assert.equal(button.style.top, "18px");
 });
+
+test("曝光量展示位置开关:badge 在标签行展示,actionBar 从标签行隐藏并按 X 原生格式格式化数字", () => {
+  assert.equal(P.mergeSettings().viewsPlacement, "badge");
+  assert.equal(P.mergeSettings({ viewsPlacement: "actionBar" }).viewsPlacement, "actionBar");
+  assert.equal(P.mergeSettings({ viewsPlacement: "bogus" }).viewsPlacement, "badge");
+  assert.equal(P.fmtActionViews(6028, "zh"), "6,028");
+  assert.equal(P.fmtActionViews(6028, "en"), "6,028");
+  assert.equal(P.fmtActionViews(12345, "zh"), "1.23万");
+  assert.equal(P.fmtActionViews(12345, "en"), "12.3K");
+
+  const makeEl = (tag) => {
+    const node = {
+      tagName: String(tag).toUpperCase(), className: "", textContent: "", dataset: {}, children: [],
+      setAttribute(k, v) { this[k] = v; },
+      append(...items) { this.children.push(...items); },
+      get childElementCount() { return this.children.length; },
+    };
+    return node;
+  };
+  const window = { SnowXParse: P };
+  const document = { createElement: makeEl, createElementNS: (_, tag) => makeEl(tag) };
+  runScript("lib/badge.js", { window, document });
+
+  const now = Date.now();
+  const tweet = { id, views: 6028, likes: 66, retweets: 12, replies: 42, quotes: 0, bookmarks: 83, createdAt: new Date(now - 2 * 3600e3).toISOString() };
+  const inBadge = window.SnowXBadge.build({
+    tweet, now, settings: P.mergeSettings({ tagsEnabled: false, showViews: true, viewsPlacement: "badge", showVelocity: true }),
+  });
+  assert.equal(inBadge.wrap.children.some((c) => c.className.includes("sxa-vw")), true);
+
+  const inBar = window.SnowXBadge.build({
+    tweet, now, settings: P.mergeSettings({ tagsEnabled: false, showViews: true, viewsPlacement: "actionBar", showVelocity: true }),
+  });
+  assert.equal(inBar.wrap.children.some((c) => c.className.includes("sxa-vw")), false);
+  assert.equal(inBar.wrap.children.some((c) => c.className.includes("sxa-v")), true);
+});
