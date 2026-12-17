@@ -128,10 +128,13 @@
 
   // 直接打开详情/搜索页时,首屏可能只随 HTML 下发。新增脚本时文本可能只有第一块,
   // 在脚本执行并自移除时读取完整内容,仍在页面中的脚本等 HTML 解析完成后再读。
+  const seenScriptLen = new WeakMap();
   function readInitialScript(node) {
-    if (node.src) return;
+    if (!node || node.src) return;
     const source = node.textContent;
-    if (source.length > MAX_BODY) return;
+    if (!source || source.length > MAX_BODY) return;
+    if (seenScriptLen.get(node) === source.length) return;
+    seenScriptLen.set(node, source.length);
     for (const body of P.initialTweetBodies(source)) receiveBody(body);
   }
 
@@ -550,10 +553,12 @@
     if (!el || !el.isConnected || el.closest(OWN_SEL)) return;
     const up = el.closest(TARGET_SEL);
     if (up) track(up);
-    for (const n of el.querySelectorAll(TARGET_SEL)) track(n);
+    if (el.childElementCount > 0) {
+      for (const n of el.querySelectorAll(TARGET_SEL)) track(n);
+    }
     // 视频播放器常晚于推文头部挂载:出现时让所在推文的头部重查一次下载按钮
     if (settings && settings.showDownload) {
-      const v = el.matches(VIDEO_SEL) ? el : el.querySelector(VIDEO_SEL);
+      const v = el.matches(VIDEO_SEL) ? el : (el.childElementCount > 0 ? el.querySelector(VIDEO_SEL) : null);
       const art = v && v.closest("article");
       const head = art && art.querySelector(HEAD_SEL);
       if (head && !art.querySelector(".sxa-dl-wrap")) track(head);
@@ -627,10 +632,8 @@
       }
     }
     if (!any) return;
-    if (!settings) { scheduleRender(); return; }
-    // 新挂载的推文 / 用户行立即处理:这个回调在 X 测量高度之前执行,同步写入让 X 量到最终高度
-    for (const n of added.splice(0)) discover(n);
-    if (dirty.size) render();
+    // 合帧到下一帧渲染,避免首屏水合阶段在 MutationObserver 里反复同步重排(Layout Thrashing)
+    scheduleRender();
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   // 浏览数不变时流速也会随时间下降;每分钟检查一次视口附近的推文,显示值变了才重建
