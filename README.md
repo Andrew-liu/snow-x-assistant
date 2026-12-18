@@ -2,10 +2,10 @@
   <img src="icons/icon128.png" width="96" height="96" alt="Snow X Assistant Logo" />
   <h1>Snow X Assistant</h1>
   <p><strong>X (Twitter) 零请求推文曝光量、瞬时流速与账号洞察浏览器扩展</strong></p>
-  <p>曝光量首位还原 · X 官方公式瞬时流速 &amp; 爆款分 · 8 套明暗自适应主题 · 本地 AI 腔检测 · X 长文 Markdown 一键导入 · 可视化高级搜索 · 视频下载 · 原生虚拟列表互关清理</p>
+  <p>曝光量首位 / 原操作栏还原 · X 官方公式瞬时流速 &amp; 爆款分 · 创作者收益个人 RPM 校准 · X 长文 Markdown 一键导入 · 8 套明暗自适应主题 · 本地 AI 腔检测 · 可视化高级搜索 · 视频下载 · 原生虚拟列表互关清理</p>
   <p>
     <a href="https://chromewebstore.google.com/detail/snow-x-assistant/enehhepkjokjdkmehgjdalkmpdpgefjo?hl=zh-CN"><img src="https://img.shields.io/badge/Chrome%20Web%20Store-Install-1a73e8?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome Web Store" /></a>
-    <img src="https://img.shields.io/badge/Version-1.1.2-2563eb?style=flat-square" alt="Version 1.1.2" />
+    <img src="https://img.shields.io/badge/Version-1.1.3-2563eb?style=flat-square" alt="Version 1.1.3" />
     <img src="https://img.shields.io/badge/Manifest-V3-1d9bf0?style=flat-square" alt="Manifest V3" />
     <img src="https://img.shields.io/badge/Extra%20Requests-0-16a34a?style=flat-square" alt="Extra Requests 0" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f172a?style=flat-square" alt="MIT License" /></a>
@@ -141,7 +141,9 @@ $$\text{WER} = \frac{0.66 \times \text{赞} + 1 \times \text{转} + 5 \times \te
 
 ## 核心功能
 
-- **最高优先级曝光量 & 防挤碎排版**：在推文最首位还原曝光量；自动布局按 `曝光量 > 流速 > 粉丝数` 收起末尾标签，结合 `ResizeObserver` 与 `48px` 短名保护确保作者昵称与引用帖完整显示。
+- **曝光量双位置还原 & 防挤碎排版**：默认在推文最首位以标签还原曝光量，也支持切换至新版 X 推文底部原操作栏（点赞与收藏之间，像素级同步原生互动按钮字体与样式，老版 X 自动避让不重叠）；自动布局按 `曝光量 > 流速 > 粉丝数` 收起末尾标签，结合 `ResizeObserver` 与 `48px` 短名保护确保作者昵称与引用帖完整显示。
+- **创作者收益预估与个人 RPM 校准**：弹窗「收益」页签零额外请求被动读取 X 创作者后台概览页、内容页与原创内容奖励页，拒绝猜测固定单价；按 14 天周二 UTC 截止窗口对齐本人历史实发与蓝V认证曝光，反推个人 RPM 区间（单期按 `±15%`，多期取 P25–P75 四分位距），输出当期已计预估、按日均推演期末、回复曝光水分提醒与逐期明细；未开通收益时展示 90 天 50 万蓝V曝光 + 500 蓝V粉丝达标冲刺进度，并在后台顶部附带紧凑校准条。
+- **X 长文 Markdown 一键导入**（`/compose/articles`，`Ctrl+Shift+M`）：支持选文件 / 选文件夹、全屏拖入 `.md` 与本地素材、编辑器粘贴自动识别；支持 YAML frontmatter、标题 / 封面提取、代码块、引用 / Obsidian Callout、任务列表、GFM 表格高清 PNG 渲染、Obsidian 嵌入与推文嵌入；采用并发上传流水线直连页面原生 CORS，兼容 Draft.js 免刷新水合与新版 Lexical 静默加载。
 - **8 套明暗双色主题**：热度条（默认）、信号灯、徽章、贴纸、终端、霓虹、原生文字、极光全量适配浅色 / 暗淡 / 纯黑背景及中英文界面。
 - **本地 AI 文本检测**：中英文启发式规则识别 AI 高频套话、回复腔、排版与引流腔（自动剔除引号引用、口语降权），给出 `0%–100%` 评分与命中明细；纯本地计算、默认关闭按需开启。
 - **账号标签与内容方向**：粉丝量级圆点、关/粉比、内容方向（支持 `名称=词1,词2` 自定义词典），以及互关、未回关、大V、高互动、低活跃、新号、老号、疑似互粉号等独立开关标签。
@@ -171,27 +173,31 @@ Snow X Assistant 的设计底线：**不让你的数据离开浏览器**。
 
 | 维度 | 说明 |
 | :--- | :--- |
-| **网络请求** | 标签、曝光量、流速、AI 检测与高级搜索 **0 额外请求**；仅视频下载在页面无缓存时向公开接口 `cdn.syndication.twimg.com` 发起不带 Cookie 的解析请求并从 `video.twimg.com` 下载。 |
-| **最小权限** | 仅申请 `storage`（偏好与近 1h 取关计数）与 `downloads`（保存至 `SnowX/`）；`host_permissions` 仅限 `x.com`、`twitter.com` 与 `cdn.syndication.twimg.com`。 |
+| **网络请求** | 标签、曝光量、流速、收益预估、AI 检测与高级搜索 **0 额外请求**；仅视频下载在页面无缓存时向公开接口 `cdn.syndication.twimg.com` 发起不带 Cookie 的解析请求并从 `video.twimg.com` 下载；长文导入外链图片仅在直连受 CORS 限制且用户主动授权后通过后台代理拉取。 |
+| **最小权限** | 仅必选申请 `storage`（偏好、收益本地缓存与近 1h 取关计数）与 `downloads`（保存至 `SnowX/`）；`host_permissions` 仅限 `x.com`、`twitter.com` 与 `cdn.syndication.twimg.com`，跨站图床权限 `https://*/*` 仅作可选权限按需弹窗申请。 |
 | **可审计性** | 不记录浏览历史、无统计遥测、无外部 CDN、无打包混淆，运行代码即仓库源码。 |
 
 ```mermaid
 flowchart LR
   X["x.com 页面<br/>GraphQL 响应"] -->|"clone 副本"| I["inject.js<br/>页面主世界"]
   I -->|postMessage| C["content.js<br/>内容脚本"]
+  I -->|postMessage| ST["studio.js<br/>创作者后台同步"]
   H["首屏 SSR 流式数据<br/>Relay kind:0 / Result.Ok"] -->|只读解析| C
   D["页面数字 &amp; Snowflake ID"] -.->|兜底| C
   C --> P["lib/parse.js<br/>X 衰减流速 · 爆款分 · 标签"]
   C --> A["lib/aitext.js<br/>本地 AI 文本检测"]
   P --> B["lib/badge.js<br/>8 套主题与悬停卡"]
   A --> B
+  ST --> SL["lib/studio.js<br/>个人 RPM 校准与收益预估"]
+  AR["article.js / article-main.js"] -->|"Markdown 并发导入"| X
   F["following.js"] -->|"真人节奏取关"| X
   SF["search.js"] -->|"前端拼接查询"| X
-  S["popup 设置"] <-->|chrome.storage.local| C
+  S["popup 设置与收益看板"] <-->|chrome.storage.local| C
+  S <-->|chrome.storage.local| SL
 ```
 
 <details>
-<summary><b>目录结构与本地单元测试（84 项用例）</b></summary>
+<summary><b>目录结构与本地单元测试（91 项用例）</b></summary>
 <br>
 
 ```text
@@ -200,23 +206,25 @@ snow-x-assistant/
 ├── background.js       # 视频链接解析、chrome.downloads 与可选图床代理
 ├── inject.js           # 页面主世界克隆 X GraphQL 响应
 ├── content.js          # SSR/GraphQL 缓存、rAF 渲染、原操作栏曝光还原与悬停卡
-├── content.css         # 八套标签主题、明暗变量、原操作栏曝光与导入弹窗样式
+├── content.css         # 八套标签主题、明暗变量、原操作栏曝光、导入弹窗与后台校准条样式
 ├── following.js        # 新版虚拟列表互关清理与安全取关队列
 ├── search.js           # 可视化高级搜索筛选面板（Ctrl+Shift+F）
 ├── article.js          # X 长文 Markdown 流水线并发导入与弹窗交互（Ctrl+Shift+M）
 ├── article-main.js     # X 长文页面主世界 Draft.js / Lexical 桥接与水合
-├── lib/                # parse.js / aitext.js / badge.js / common.js / i18n.js / markdown.js
-├── popup.html/js/css   # 五页签设置弹窗
+├── studio.js           # 创作者后台被动同步、奖励页解析与个人 RPM 校准条
+├── lib/                # parse.js / aitext.js / badge.js / common.js / i18n.js / markdown.js / studio.js
+├── popup.html/js/css   # 六页签设置弹窗（含收益预估看板）
 └── tests/              # node:test 单元测试（node --test tests/*.test.js）
 ```
 
 </details>
 
 <details>
-<summary><b>常见问题（限频风险 / AI 误判 / 视频合规）</b></summary>
+<summary><b>常见问题（限频风险 / 收益预估 / AI 误判 / 视频合规）</b></summary>
 <br>
 
-- **会触发限频或账号受限吗？** 标签、流速、曝光量与搜索功能完全只读且 **0 额外请求**；互关清理执行真实取关，已内置随机抖动间隔与每小时 50 人硬上限，建议分批进行。
+- **会触发限频或账号受限吗？** 标签、流速、曝光量、收益预估与搜索功能完全只读且 **0 额外请求**；互关清理执行真实取关，已内置随机抖动间隔与每小时 50 人硬上限，建议分批进行。
+- **为什么收益预估需要访问一次创作者后台与奖励页？** 扩展坚持零额外请求，不会主动调用 X 后台接口；仅在你打开创作者后台概览/内容页与「原创内容奖励」页时，在浏览器本地只读同步蓝V认证曝光与本人历史实发记录，用于反推真实个人 RPM 区间（所有数据仅存本地 `chrome.storage.local`，可随时一键清除）。
 - **为什么 AI 检测标出了正常长文？** 规则基于本地启发式写法套路（非模型判定），结构化长文或教程也可能命中，建议以 `75%` 以上为高参考线，不需要可在弹窗关闭。
 - **视频下载支持哪些内容？** 支持时间线与引用推文中的 mp4/GIF（受保护或已删除推文无法通过粘贴链接解析）。视频版权归原作者所有，请仅限个人学习保存并遵守 X 服务条款。
 
@@ -226,11 +234,12 @@ snow-x-assistant/
 
 ## 许可与致谢
 
-本项目采用 **[MIT](LICENSE)** 开源协议，为独立开源作品，与 X Corp. 无任何隶属关系。账号质量标签与 AI 腔指数仅作阅读辅助参考，使用互关清理及视频下载功能产生的后果由使用者自行承担。
+本项目采用 **[MIT](LICENSE)** 开源协议，为独立开源作品，与 X Corp. 无任何隶属关系。账号质量标签、收益预估与 AI 腔指数仅作辅助参考，使用互关清理及视频下载功能产生的后果由使用者自行承担。
 
 感谢以下开源项目的启发与参考：
 
 - **[xai-org/x-algorithm](https://github.com/xai-org/x-algorithm)** — `popular_posts.rs` 8 小时半衰期衰减曲线与推荐互动权重设计参考。
+- **[realchendahuang/feedsieve](https://github.com/realchendahuang/feedsieve)** — 创作者后台只读数据解析、14 天周二 UTC 截止窗口个人 RPM 区间校准、回复曝光水分提示与 90 天收益资格达标冲刺思路参考。
 - **[yaohongan/x-follower-lens](https://github.com/yaohongan/x-follower-lens)** — 粉丝量级质量标签与「内容方向」识别思路。
 - **[fengdu2077/x-search-filters](https://github.com/fengdu2077/x-search-filters)** — X 高级搜索操作符可视化筛选面板设计思路。
 

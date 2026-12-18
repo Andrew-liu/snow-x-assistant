@@ -506,7 +506,7 @@
   ].join(", ");
   const CELL_SEL = '[data-testid="UserCell"]';
   const TARGET_SEL = `${HEAD_SEL}, ${CELL_SEL}`;
-  const OWN_SEL = ".sxa-badge, #sxa-tip, #sxa-hud, .sxa-mc-bar, .sxa-dl-wrap, .sxa-bar-vw-wrap, #sxa-sf-btn, #sxa-sf-panel";
+  const OWN_SEL = ".sxa-badge, #sxa-tip, #sxa-hud, .sxa-mc-bar, .sxa-dl-wrap, .sxa-bar-vw-wrap, .sxa-st-bar, #sxa-sf-btn, #sxa-sf-panel";
   const VIDEO_SEL = '[data-testid="videoPlayer"], [data-testid="videoComponent"], video';
   const added = [];            // 待检查的新增节点
   const tracked = new Set();   // 已交给 IntersectionObserver 的元素

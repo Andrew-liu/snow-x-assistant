@@ -6,7 +6,7 @@
   const I = window.SnowXI18n;
   const T = (k, v) => I.t(k, v);
   const TAB_KEY = "sxa_popup_tab";
-  const TABS = ["tags", "skin", "dl", "mutual", "general"];
+  const TABS = ["tags", "skin", "rev", "dl", "mutual", "general"];
   const HOUR = 3600e3;
   let settings = null;
   let onLangChange = null; // 下载页注册,语言切换后重画
@@ -303,8 +303,163 @@
     if (dlMsg) setStatus(dlMsg.key, dlMsg.vars, dlMsg.kind);
     renderDl();
     syncMdPermBtn();
+    renderRevenue();
   }
   onLangChange = dlRefresh;
+
+  // ---------- 创作者收益预估 ----------
+  const S = window.SnowXStudio;
+  const STUDIO_KEY = "sxa_studio";
+  const revDash = document.getElementById("revDash");
+  const revSyncStatus = document.getElementById("revSyncStatus");
+  const revClear = document.getElementById("revClear");
+  let studioData = S ? S.emptyStudioData() : null;
+
+  function fmtUsd(n) {
+    return Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function makeRevKpi(label, val, sub, cls) {
+    const box = B.el("div", "rev-kpi" + (cls ? " " + cls : ""));
+    box.append(B.el("span", "rev-kpi-l", label), B.el("b", "rev-kpi-v", val));
+    if (sub) box.append(B.el("small", "rev-kpi-s", sub));
+    return box;
+  }
+
+  function makeSprintBar(label, curText, pct) {
+    const row = B.el("div", "rev-sprint-row");
+    const top = B.el("div", "rev-sprint-top");
+    top.append(B.el("span", "", label), B.el("b", "", curText));
+    const rail = B.el("div", "rev-bar");
+    const fill = B.el("i", "");
+    fill.style.width = Math.min(100, Math.max(0, Math.round(pct * 100))) + "%";
+    rail.append(fill);
+    row.append(top, rail);
+    return row;
+  }
+
+  function renderRevenue() {
+    if (!S || !revDash || !studioData) return;
+    const now = Date.now();
+    const L = I.lang();
+    const cal = S.calibrateRevenue(studioData, now);
+    const elig = S.computeEligibility(studioData, now);
+    const days = studioData.daily.length;
+    const payouts = studioData.rewards && studioData.rewards.payouts ? studioData.rewards.payouts.length : 0;
+
+    if (revSyncStatus) {
+      revSyncStatus.textContent = days > 0 || payouts > 0
+        ? T("rev.syncOk", { n: days, p: payouts })
+        : T("rev.syncEmpty");
+    }
+    if (revClear) revClear.hidden = !(days > 0 || payouts > 0 || studioData.content);
+
+    revDash.replaceChildren();
+    const card = B.el("section", "card rev-card");
+
+    if (cal.calibrated) {
+      const grid = B.el("div", "rev-grid");
+      grid.append(
+        makeRevKpi(
+          T("rev.kpi.rpm"),
+          `$${fmtUsd(cal.rpmLow)}–$${fmtUsd(cal.rpmHigh)}`,
+          T("rev.kpi.rpmSub", { n: cal.sampleCycles, m: fmtUsd(cal.rpmMedian) }),
+        ),
+        makeRevKpi(
+          T("rev.kpi.accrued"),
+          cal.estimatedLowUsd !== null ? `$${fmtUsd(cal.estimatedLowUsd)}–$${fmtUsd(cal.estimatedHighUsd)}` : "—",
+          cal.daysUntilNextPayout !== null
+            ? T("rev.kpi.cycleSub", { s: cal.currentCycleStart.slice(5), e: cal.currentCycleEnd.slice(5), d: cal.daysUntilNextPayout })
+            : T("rev.kpi.cycleRange", { s: cal.currentCycleStart.slice(5), e: cal.currentCycleEnd.slice(5) }),
+          "hi",
+        ),
+        makeRevKpi(
+          T("rev.kpi.views"),
+          P.fmt(cal.currentVerifiedImpressions, L),
+          cal.currentVerifiedShare !== null ? T("rev.kpi.verShare", { pct: Math.round(cal.currentVerifiedShare * 100) }) : "",
+        ),
+      );
+      if (cal.projectedLowUsd !== null && cal.projectedHighUsd !== null) {
+        grid.append(makeRevKpi(
+          T("rev.kpi.proj"),
+          `$${fmtUsd(cal.projectedLowUsd)}–$${fmtUsd(cal.projectedHighUsd)}`,
+          T("rev.kpi.projSub", { d: cal.currentCoveredDays }),
+        ));
+      } else if (cal.totalEarnedUsd !== null && cal.totalEarnedUsd !== undefined) {
+        grid.append(makeRevKpi(T("rev.kpi.total"), `$${fmtUsd(cal.totalEarnedUsd)}`, ""));
+      }
+      card.append(grid);
+
+      if (cal.replyImpressionShare !== null && cal.replyImpressionShare >= 0.15) {
+        card.append(B.el("p", "rev-warn", T("rev.replyWarn", { pct: Math.round(cal.replyImpressionShare * 100) })));
+      }
+
+      const det = document.createElement("details");
+      det.className = "rev-details";
+      det.append(B.el("summary", "", T("rev.formulaTitle", { n: cal.cycles.length })));
+      const ul = B.el("ul", "rev-list");
+      for (const c of cal.cycles.slice(0, 8)) {
+        const win = `${c.windowStart.slice(5)}~${c.windowEnd.slice(5)}`;
+        ul.append(B.el("li", "", T("rev.formulaRow", {
+          date: c.payoutDate,
+          amt: fmtUsd(c.amountUsd),
+          win,
+          v: P.fmt(c.verifiedImpressions, L),
+          rpm: fmtUsd(c.rpmUsd),
+        })));
+      }
+      det.append(ul);
+      card.append(det);
+    } else {
+      card.append(B.el("p", "steps-title", T("rev.sprintTitle")));
+      card.append(makeSprintBar(
+        T("rev.sprintViews"),
+        `${P.fmt(elig.verifiedViews90d, L)} / ${P.fmt(elig.verifiedViewsTarget, L)} (${Math.round(elig.viewsRatio * 100)}%)`,
+        elig.viewsRatio,
+      ));
+      if (elig.verifiedFollowers !== null) {
+        card.append(makeSprintBar(
+          T("rev.sprintFollowers"),
+          `${P.fmt(elig.verifiedFollowers, L)} / ${elig.verifiedFollowersTarget} (${Math.round((elig.followersRatio || 0) * 100)}%)`,
+          elig.followersRatio || 0,
+        ));
+      }
+      if (days > 0) {
+        const paceTxt = elig.estimatedDaysToTarget === 0
+          ? T("rev.sprintPaceDone")
+          : elig.estimatedDaysToTarget !== null
+            ? T("rev.sprintPaceDays", { v: P.fmt(elig.dailyPace14d, L), d: elig.estimatedDaysToTarget })
+            : T("rev.sprintPaceOnly", { v: P.fmt(elig.dailyPace14d, L) });
+        card.append(B.el("p", "rev-pace", paceTxt));
+      }
+      card.append(B.el("p", "note", T("rev.sprintNote")));
+    }
+    revDash.append(card);
+  }
+
+  if (S && C.storage) {
+    C.storage.get(STUDIO_KEY, (r) => {
+      studioData = S.mergeStudioData(r && r[STUDIO_KEY], null);
+      renderRevenue();
+    });
+    if (chrome.storage && chrome.storage.onChanged) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes[STUDIO_KEY]) {
+          studioData = S.mergeStudioData(changes[STUDIO_KEY].newValue, null);
+          renderRevenue();
+        }
+      });
+    }
+  }
+  if (revClear) {
+    revClear.addEventListener("click", () => {
+      if (!C.storage) return;
+      C.storage.remove(STUDIO_KEY, () => {
+        studioData = S.emptyStudioData();
+        renderRevenue();
+      });
+    });
+  }
 
   // ---------- 可选跨站图床权限 (X 长文 Markdown 导入) ----------
   const mdPermBtn = document.getElementById("mdPermBtn");

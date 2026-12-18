@@ -19,8 +19,9 @@
   <nav class="tabs" role="tablist">
     <button type="button" role="tab" id="tab-tags" data-tab="tags" aria-controls="panel-tags" data-i18n="tab.tags">标签</button>
     <button type="button" role="tab" id="tab-skin" data-tab="skin" aria-controls="panel-skin" data-i18n="tab.skin">主题</button>
+    <button type="button" role="tab" id="tab-rev" data-tab="rev" aria-controls="panel-rev" data-i18n="tab.rev">收益</button>
     <button type="button" role="tab" id="tab-dl" data-tab="dl" aria-controls="panel-dl" data-i18n="tab.dl">下载</button>
-    <button type="button" role="tab" id="tab-mutual" data-tab="mutual" aria-controls="panel-mutual" data-i18n="tab.mutual">互关清理</button>
+    <button type="button" role="tab" id="tab-mutual" data-tab="mutual" aria-controls="panel-mutual" data-i18n="tab.mutual">互关</button>
     <button type="button" role="tab" id="tab-general" data-tab="general" aria-controls="panel-general" data-i18n="tab.general">通用</button>
   </nav>
 
@@ -182,6 +183,31 @@
     </section>
   </div>
 
+  <!-- ========== 收益预估 ========== -->
+  <div class="panel" id="panel-rev" role="tabpanel" aria-labelledby="tab-rev" hidden>
+    <section class="card">
+      <label class="row head">
+        <span class="label"><b data-i18n="rev.title">创作者收益预估</b><small data-i18n="rev.desc">基于本人历史实发与蓝V认证曝光反推个人 RPM 区间，绝不瞎猜单价</small></span>
+        <input type="checkbox" class="switch" data-key="showRevenueEst">
+      </label>
+    </section>
+
+    <div id="revDash"></div>
+
+    <section class="card rev-sync">
+      <p class="steps-title" data-i18n="rev.syncTitle">数据同步（纯本地只读 · 0 额外请求）</p>
+      <p id="revSyncStatus" class="rev-sync-status"></p>
+      <div class="rev-links">
+        <a class="pill-link" href="https://x.com/i/account_analytics" target="_blank" rel="noopener noreferrer" data-i18n="rev.goOverview">概览页 ↗</a>
+        <a class="pill-link" href="https://x.com/i/jf/creators/original_content_rewards" target="_blank" rel="noopener noreferrer" data-i18n="rev.goRewards">奖励页 ↗</a>
+        <a class="pill-link" href="https://x.com/i/account_analytics/content" target="_blank" rel="noopener noreferrer" data-i18n="rev.goContent">内容页 ↗</a>
+        <button type="button" id="revClear" class="rev-clear" data-i18n="rev.clear" hidden>清空数据</button>
+      </div>
+    </section>
+
+    <p class="note" data-i18n="rev.note">仅被动读取你浏览 X 创作者后台时页面已加载的数据，保存在浏览器本地，不上传任何服务器。</p>
+  </div>
+
   <!-- ========== 下载 ========== -->
   <div class="panel" id="panel-dl" role="tabpanel" aria-labelledby="tab-dl" hidden>
     <section class="card dl-card">
@@ -284,6 +310,7 @@
   <script src="lib/common.js"></script>
   <script src="lib/aitext.js"></script>
   <script src="lib/badge.js"></script>
+  <script src="lib/studio.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

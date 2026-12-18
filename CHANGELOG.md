@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.3 (2026-12-18)
+
+- **新增创作者收益预估与个人 RPM 校准**（独立开关，默认开启，弹窗新增「收益」页签）：
+  - 零额外请求：复用 `inject.js` 克隆的 X 创作者后台概览页（`accountOverviewDailyQuery`）与内容页（`contentPageQuery`）响应，并在访问 `/i/jf/creators/original_content_rewards` 时只读提取历史实发与下次发放日，所有数据仅保存在浏览器本地。
+  - 拒绝猜测固定单价：按 X 14 天周二 UTC 截止窗口对齐每期历史实发与蓝V认证曝光，反推个人 RPM 区间（1 期按 ±15%，≥ 2 期取 P25–P75 四分位距），同时输出「当期已计预估」「按日均推演期末」、回复曝光水分提示及逐期反推明细。
+  - 未开通或暂无历史实发时，展示 90 天 50 万蓝V曝光 + 500 蓝V粉丝达标冲刺进度与预计达标天数；并在 X 创作者后台页顶部展示紧凑校准条。
+
 ## 1.1.2 (2026-12-17)
 
 - **性能优化**（感谢 [@huangweijie1](https://github.com/huangweijie1) 贡献 [#1](https://github.com/Andrew-liu/snow-x-assistant/pull/1)）：
