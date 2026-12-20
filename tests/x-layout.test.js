@@ -275,3 +275,161 @@ test("曝光量展示位置开关:badge 在标签行展示,actionBar 从标签�
   assert.equal(inBar.wrap.children.some((c) => c.className.includes("sxa-vw")), false);
   assert.equal(inBar.wrap.children.some((c) => c.className.includes("sxa-v")), true);
 });
+
+test("TweetWithVisibilityResults 包裹且缺少 __typename 的推文也能解析曝光量与流速", () => {
+  const wrappedPayload = {
+    data: {
+      user: {
+        result: {
+          __typename: "User",
+          timeline: {
+            timeline: {
+              instructions: [{
+                entries: [{
+                  content: {
+                    itemContent: {
+                      tweet_results: {
+                        result: {
+                          __typename: "TweetWithVisibilityResults",
+                          tweet: {
+                            // 实机抓包: 内层 tweet 对象缺少 __typename: "Tweet"
+                            rest_id: "2134673878127611910",
+                            core: {
+                              user_results: {
+                                result: {
+                                  __typename: "User",
+                                  core: { screen_name: "laotan", name: "老谭" },
+                                  legacy: { followers_count: 14580 },
+                                },
+                              },
+                            },
+                            views: { count: "7", state: "EnabledWithCount" },
+                            legacy: {
+                              id_str: "2134673878127611910",
+                              favorite_count: 1,
+                              retweet_count: 0,
+                              reply_count: 0,
+                              created_at: "Sun Dec 20 15:10:00 +0000 2026",
+                            },
+                          },
+                        },
+                      },
+                    },
+                  },
+                }],
+              }],
+            },
+          },
+        },
+      },
+    },
+  };
+  const { users, tweets } = P.extract(wrappedPayload);
+  assert.equal(users.length, 1);
+  assert.equal(users[0].handle, "laotan");
+  assert.equal(tweets.length, 1);
+  assert.equal(tweets[0].id, "2134673878127611910");
+  assert.equal(tweets[0].author, "laotan");
+  assert.equal(tweets[0].views, 7);
+});
+
+test("inject.js 缓存早期 GraphQL 响应并在 ready 握手后重放,同时支持 XHR json 响应", async () => {
+  const posted = [];
+  const listeners = [];
+  const response = { clone: () => ({ text: async () => '{"ok":1}' }) };
+  class FakeXHR {
+    constructor() { this._ev = []; this.responseType = "json"; this.response = { data: { ok: 2 } }; }
+    open() {}
+    addEventListener(type, fn) { if (type === "load") this._ev.push(fn); }
+    fireLoad() { this._ev.forEach((fn) => fn()); }
+  }
+  const win = {
+    fetch: async () => response,
+    postMessage: (ev) => posted.push(ev),
+    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); },
+  };
+  runScript("inject.js", { window: win, location: new URL("https://x.com/laotan"), URL, XMLHttpRequest: FakeXHR });
+
+  await win.fetch("/i/api/graphql/key/UserTweets");
+  const xhr = new FakeXHR();
+  xhr.open("GET", "https://api.x.com/graphql/key/UserTweetsAndReplies");
+  xhr.fireLoad();
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1].body, '{"data":{"ok":2}}');
+
+  // 模拟 content.js 晚加载发出 ready 握手,早期响应重放一次
+  listeners.forEach((fn) => fn({ source: win, data: { source: "snow-x-assistant", kind: "ready" } }));
+  assert.equal(posted.length, 4);
+  assert.equal(posted[2].body, '{"ok":1}');
+  assert.equal(posted[3].body, '{"data":{"ok":2}}');
+});
+
+test("inject.js 支持从页面 Redux store 与 React Fiber 零请求兜底读取推文曝光量", () => {
+  const posted = [];
+  const listeners = [];
+  const store = {
+    getState: () => ({
+      entities: {
+        users: { entities: { "u1": { screen_name: "cgnot996" } } },
+        tweets: {
+          entities: {
+            "2127173259900989510": {
+              id_str: "2127173259900989510",
+              user: "u1",
+              ext_views: { count: "1155017", state: "EnabledWithCount" },
+              favorite_count: 1268,
+              retweet_count: 55,
+              reply_count: 381,
+              created_at: "Sun Nov 30 08:00:00 +0000 2026",
+              full_text: "置顶推文",
+            },
+          },
+        },
+      },
+    }),
+  };
+  const fiberArticle = {
+    __reactFiber$test: {
+      memoizedProps: {
+        tweet: {
+          rest_id: "2134195881452974108",
+          views: { count: "13758" },
+          legacy: { favorite_count: 61, created_at: "Sat Dec 19 10:00:00 +0000 2026", full_text: "Fiber 推文" },
+          core: { user_results: { result: { legacy: { screen_name: "cgnot996" } } } },
+        },
+      },
+      return: null,
+    },
+  };
+  const reactRoot = {
+    __reactContainer$test: {
+      child: { memoizedProps: { store }, child: null, sibling: null },
+      sibling: null,
+    },
+  };
+  const document = {
+    getElementById: (id) => (id === "react-root" ? reactRoot : null),
+    querySelector: () => null,
+    querySelectorAll: (sel) => (sel.includes("2134195881452974108") ? [{ closest: () => fiberArticle }] : []),
+  };
+  const win = {
+    fetch: async () => ({ clone: () => ({ text: async () => "" }) }),
+    postMessage: (ev) => posted.push(ev),
+    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); },
+  };
+  runScript("inject.js", { window: win, document, location: new URL("https://x.com/cgnot996"), URL, XMLHttpRequest: class {} });
+
+  listeners.forEach((fn) => fn({
+    source: win,
+    data: { source: "snow-x-assistant", kind: "read-tweets", ids: ["2127173259900989510", "2134195881452974108"] },
+  }));
+
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].kind, "page-tweets");
+  assert.equal(posted[0].tweets.length, 2);
+  assert.equal(posted[0].tweets[0].id, "2127173259900989510");
+  assert.equal(posted[0].tweets[0].views, 1155017);
+  assert.equal(posted[0].tweets[0].author, "cgnot996");
+  assert.equal(posted[0].tweets[1].id, "2134195881452974108");
+  assert.equal(posted[0].tweets[1].views, 13758);
+});

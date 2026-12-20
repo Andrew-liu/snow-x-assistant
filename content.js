@@ -121,10 +121,63 @@
     if (fullPass) scheduleRender();
   }
 
+  // 当页面通过 SPA 缓存或外部干扰未触发 GraphQL 捕获时,向主世界 inject.js 批量读取 X 内存(Redux / React Fiber)里已加载的推文数据(零额外网络请求)
+  const pageTweetAsked = new P.LruMap(2000); // id -> { n, at }
+  const pageTweetQueue = new Set();
+  let pageTweetTimer = null;
+
+  function requestPageTweet(id) {
+    if (!id || !/^\d{5,25}$/.test(id)) return;
+    const now = Date.now();
+    const prev = pageTweetAsked.peek(id);
+    if (prev && (prev.n >= 3 || now - prev.at < 1500)) return;
+    pageTweetAsked.set(id, { n: prev ? prev.n + 1 : 1, at: now });
+    pageTweetQueue.add(id);
+    if (pageTweetTimer) return;
+    pageTweetTimer = setTimeout(() => {
+      pageTweetTimer = null;
+      if (!pageTweetQueue.size) return;
+      const ids = [...pageTweetQueue].slice(0, 50);
+      for (const x of ids) pageTweetQueue.delete(x);
+      window.postMessage({ source: SOURCE, kind: "read-tweets", ids }, location.origin);
+    }, 80);
+  }
+
+  function receivePageTweets(list) {
+    if (!Array.isArray(list) || !list.length) return;
+    const now = Date.now();
+    const cleaned = [];
+    for (const raw of list) {
+      if (!raw || !raw.id) continue;
+      const id = String(raw.id);
+      cleaned.push({
+        id,
+        author: raw.author ? String(raw.author).toLowerCase() : "",
+        views: Number(raw.views) || 0,
+        likes: Number(raw.likes) || 0,
+        retweets: Number(raw.retweets) || 0,
+        replies: Number(raw.replies) || 0,
+        quotes: Number(raw.quotes) || 0,
+        bookmarks: Number(raw.bookmarks) || 0,
+        createdAt: raw.createdAt || P.snowflakeTime(id) || null,
+        text: typeof raw.text === "string" && raw.text ? raw.text : null,
+        videos: Array.isArray(raw.videos) ? raw.videos : [],
+        quotedId: raw.quotedId ? String(raw.quotedId) : null,
+      });
+    }
+    if (!cleaned.length) return;
+    ingestTweets(cleaned, now);
+    fullPass = true;
+    if (settings) scheduleRender();
+  }
+
   window.addEventListener("message", (e) => {
     if (e.source !== window || !e.data || e.data.source !== SOURCE) return;
+    if (e.data.kind === "ready" || e.data.kind === "read-tweets") return;
+    if (e.data.kind === "page-tweets") { receivePageTweets(e.data.tweets); return; }
     receiveBody(e.data.body);
   });
+  window.postMessage({ source: SOURCE, kind: "ready" }, location.origin);
 
   // 直接打开详情/搜索页时,首屏可能只随 HTML 下发。新增脚本时文本可能只有第一块,
   // 在脚本执行并自移除时读取完整内容,仍在页面中的脚本等 HTML 解析完成后再读。
@@ -202,6 +255,21 @@
     scheduleSaveDom();
   }
 
+  function ingestTweets(ts, now) {
+    for (const t of ts) {
+      const old = tweets.peek(t.id);
+      if (old && !t.author && old.author) t.author = old.author;
+      if (old && !t.text && old.text) t.text = old.text; // 有的接口不带正文,保留之前拿到的
+      if (old && !t.videos.length && old.videos && old.videos.length) t.videos = old.videos;
+      if (old && !t.quotedId && old.quotedId) t.quotedId = old.quotedId;
+      if (old && !t.createdAt && old.createdAt) t.createdAt = old.createdAt;
+      if (!old || (old.fromDom && t.views > 0) || t.views >= old.views) tweets.set(t.id, t);
+      else tweets.get(t.id);
+      stats.add(t);
+      if (t.text) recordTweetDomains(t.id, t.author, t.text, now);
+    }
+  }
+
   function handleMessage(body) {
     let json;
     try { json = JSON.parse(body); } catch (_) { return; }
@@ -216,17 +284,7 @@
       }
       users.set(u.handle, u);
     }
-    const now = Date.now();
-    for (const t of ts) {
-      const old = tweets.peek(t.id);
-      if (old && !t.text && old.text) t.text = old.text; // 有的接口不带正文,保留之前拿到的
-      if (old && !t.videos.length && old.videos && old.videos.length) t.videos = old.videos;
-      if (old && !t.quotedId && old.quotedId) t.quotedId = old.quotedId;
-      if (!old || (old.fromDom && t.views > 0) || t.views >= old.views) tweets.set(t.id, t);
-      else tweets.get(t.id);
-      stats.add(t);
-      if (t.text) recordTweetDomains(t.id, t.author, t.text, now);
-    }
+    ingestTweets(ts, Date.now());
     if (us.length || ts.length) fullPass = true;
   }
 
@@ -410,6 +468,9 @@
     if (!tweet && id && (settings.showViews || settings.showVelocity)) {
       tweet = domTweet(article, id, handle);
       if (tweet) tweets.set(id, tweet);
+    }
+    if (id && (settings.showViews || settings.showVelocity) && (!tweet || !(tweet.views > 0))) {
+      requestPageTweet(id);
     }
     if (isMainHead) placeViews(article, id, tweet, handle);
     const hasUser = settings.tagsEnabled && handle && users.has(handle);
@@ -780,8 +841,9 @@
     }
   }
 
-  // ---------- 原操作栏曝光量还原(仅限新版 X UI) ----------
-  // 仅在新版 X(data-engagement-action)隐藏曝光量时还原到点赞与书签之间;老版 X 自带原生曝光位,绝不重复插入。
+  // ---------- 原操作栏曝光量还原(兼容新老版 X UI) ----------
+  // 只要操作栏尚无原生曝光项(无论是新版 data-engagement-action 还是老版 data-testid 隐藏了原生浏览量),都还原到点赞与书签之间;
+  // 若操作栏已有原生曝光项(hasNativeViewsInBar),绝不重复插入。
   // 通过遍历同行按钮内真实数字文本节点的计算样式(字体/字号/字重/行高/字距/间距/配色),实现与点赞/回复像素级一致。
   const barMetricsCache = new Map(); // `${theme}|${iconH}` -> { ff, fs, fw, lh, ls, fvn, color, gap, ic, circle }
 
@@ -801,13 +863,6 @@
     return cur && cur.parentElement === bar ? cur : null;
   }
 
-  // 严格判定新版 X 操作栏:包含 data-engagement-action 且不含老版 data-testid="reply"/"like"
-  function isNewXActionBar(bar) {
-    if (!bar) return false;
-    return !!bar.querySelector('[data-engagement-action="reply"], [data-engagement-action="like"]') &&
-      !bar.querySelector('[data-testid="reply"], [data-testid="like"], [data-testid="unlike"]');
-  }
-
   function hasNativeViewsInBar(bar) {
     if (!bar) return false;
     if (bar.querySelector('[data-engagement-action="views"], [data-engagement-action="analytics"]')) return true;
@@ -818,6 +873,13 @@
     }
     return false;
   }
+
+  const BAR_ACTION_SELS = {
+    reply: '[data-engagement-action="reply"], [data-testid="reply"]',
+    retweet: '[data-engagement-action="retweet"], [data-testid="retweet"], [data-testid="unretweet"]',
+    like: '[data-engagement-action="like"], [data-testid="like"], [data-testid="unlike"]',
+    bookmark: '[data-engagement-action="bookmark"], [data-testid="bookmark"], [data-testid="removeBookmark"]',
+  };
 
   // 定位操作栏按钮里直接承载数字的叶子元素(避免取到外层容器偏大的继承字号/字体)
   function findDigitLeaf(container) {
@@ -854,7 +916,7 @@
 
   function syncBarViewsStyle(bar, wrap, refSlot) {
     if (!bar || !wrap) return;
-    const replyBox = bar.querySelector('[data-engagement-action="reply"]');
+    const replyBox = bar.querySelector(BAR_ACTION_SELS.reply);
     const refSvg =
       (replyBox && replyBox.querySelector("svg")) ||
       (refSlot && refSlot.querySelector("svg")) ||
@@ -873,7 +935,7 @@
 
     // 按回复 → 转发 → 点赞 → 收藏顺序找第一个带真实数字的按钮,提取其字体/字号/字重/行高/间距与中性色
     for (const act of ["reply", "retweet", "like", "bookmark"]) {
-      const box = bar.querySelector(`[data-engagement-action="${act}"]`);
+      const box = bar.querySelector(BAR_ACTION_SELS[act]);
       if (!box) continue;
       const leaf = findDigitLeaf(box);
       if (!leaf) continue;
@@ -886,7 +948,12 @@
       if (cs.letterSpacing) metrics.ls = cs.letterSpacing;
       if (cs.fontVariantNumeric) metrics.fvn = cs.fontVariantNumeric;
       const btn = leaf.closest("button");
-      const active = !!(btn && (btn.getAttribute("aria-pressed") === "true" || btn.getAttribute("data-active") === "true"));
+      const tid = (btn && btn.getAttribute("data-testid")) || "";
+      const active = !!(btn && (
+        btn.getAttribute("aria-pressed") === "true" ||
+        btn.getAttribute("data-active") === "true" ||
+        tid === "unlike" || tid === "unretweet" || tid === "removeBookmark"
+      ));
       if (!active && act === "reply" && cs.color && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(cs.color)) {
         metrics.color = cs.color;
       } else if (!metrics.color && !active && cs.color && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(cs.color)) {
@@ -897,7 +964,8 @@
         const sr = boxSvg.getBoundingClientRect();
         const lr = leaf.getBoundingClientRect();
         const g = Math.round((lr.left - sr.right) * 10) / 10;
-        if (g >= 0 && g <= 14) metrics.gap = g;
+        if (g >= 1 && g <= 14) metrics.gap = g;
+        else if (g >= 0 && g < 1) metrics.gap = 4;
       }
       metrics.hasText = true;
       barMetricsCache.set(themeKey, metrics);
@@ -908,10 +976,10 @@
       break;
     }
 
-    // 若本条全为 0 互动,仍取 reply 按钮的图标颜色作为兜底
+    // 若本条全为 0 互动,取 reply 内层 [dir="ltr"] 或图标颜色作为中性灰兜底(避免取到老版 button 黑色继承色)
     if (!metrics.color && replyBox) {
-      const rBtn = replyBox.querySelector("button") || replyBox;
-      const c = getComputedStyle(rBtn).color;
+      const colorHost = replyBox.querySelector('[dir="ltr"]') || replyBox.querySelector("svg") || replyBox.querySelector("button") || replyBox;
+      const c = getComputedStyle(colorHost).color;
       if (c && !/rgba?\(0,\s*0,\s*0,\s*0\)/.test(c)) metrics.color = c;
     }
 
@@ -959,14 +1027,14 @@
     const want = !!(settings.showViews && settings.viewsPlacement === "actionBar" && id && tweet && tweet.views > 0);
     if (!want) { if (old) old.remove(); return; }
     const bar = actionBarOf(article);
-    // 严格限定仅在新版 X UI 且操作栏尚无原生曝光项时插入,彻底避免老版 X 重叠
-    if (!bar || !isNewXActionBar(bar) || hasNativeViewsInBar(bar)) { if (old) old.remove(); return; }
+    // 只要操作栏尚无原生曝光项就还原(同时兼容新版 data-engagement-action 与老版 data-testid),有原生项绝不重复插入
+    if (!bar || hasNativeViewsInBar(bar)) { if (old) old.remove(); return; }
 
     const numText = P.fmtActionViews(tweet.views, I.lang());
     const tipText = T("b.views", { n: Math.round(tweet.views).toLocaleString() });
-    const likeEl = bar.querySelector('[data-engagement-action="like"]');
-    const replyEl = bar.querySelector('[data-engagement-action="reply"]');
-    const bmEl = bar.querySelector('[data-engagement-action="bookmark"]');
+    const likeEl = bar.querySelector(BAR_ACTION_SELS.like);
+    const replyEl = bar.querySelector(BAR_ACTION_SELS.reply);
+    const bmEl = bar.querySelector(BAR_ACTION_SELS.bookmark);
     const likeSlot = directChildOf(bar, likeEl);
     const replySlot = directChildOf(bar, replyEl);
     const bmSlot = directChildOf(bar, bmEl);

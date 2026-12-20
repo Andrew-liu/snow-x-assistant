@@ -5,7 +5,7 @@
   <p>曝光量首位 / 原操作栏还原 · X 官方公式瞬时流速 &amp; 爆款分 · 创作者收益个人 RPM 校准 · X 长文 Markdown 一键导入 · 8 套明暗自适应主题 · 本地 AI 腔检测 · 可视化高级搜索 · 视频下载 · 原生虚拟列表互关清理</p>
   <p>
     <a href="https://chromewebstore.google.com/detail/snow-x-assistant/enehhepkjokjdkmehgjdalkmpdpgefjo?hl=zh-CN"><img src="https://img.shields.io/badge/Chrome%20Web%20Store-Install-1a73e8?style=flat-square&logo=googlechrome&logoColor=white" alt="Chrome Web Store" /></a>
-    <img src="https://img.shields.io/badge/Version-1.1.3-2563eb?style=flat-square" alt="Version 1.1.3" />
+    <img src="https://img.shields.io/badge/Version-1.1.4-2563eb?style=flat-square" alt="Version 1.1.4" />
     <img src="https://img.shields.io/badge/Manifest-V3-1d9bf0?style=flat-square" alt="Manifest V3" />
     <img src="https://img.shields.io/badge/Extra%20Requests-0-16a34a?style=flat-square" alt="Extra Requests 0" />
     <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0f172a?style=flat-square" alt="MIT License" /></a>
