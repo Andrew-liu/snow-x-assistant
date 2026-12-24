@@ -396,6 +396,14 @@ test("inject.js 支持从页面 Redux store 与 React Fiber 零请求兜底读�
           views: { count: "13758" },
           legacy: { favorite_count: 61, created_at: "Sat Dec 19 10:00:00 +0000 2026", full_text: "Fiber 推文" },
           core: { user_results: { result: { legacy: { screen_name: "cgnot996" } } } },
+          media_entities2: [{
+            type: "video",
+            media_url_https: "https://pbs.twimg.com/thumb.jpg",
+            video_info: {
+              duration_millis: 12000,
+              variants: [{ content_type: "video/mp4", bitrate: 2176000, url: "https://video.twimg.com/ext_tw_video/1/vid/1280x720/a.mp4" }],
+            },
+          }],
         },
       },
       return: null,
@@ -432,4 +440,6 @@ test("inject.js 支持从页面 Redux store 与 React Fiber 零请求兜底读�
   assert.equal(posted[0].tweets[0].author, "cgnot996");
   assert.equal(posted[0].tweets[1].id, "2134195881452974108");
   assert.equal(posted[0].tweets[1].views, 13758);
+  assert.equal(posted[0].tweets[1].videos.length, 1);
+  assert.equal(posted[0].tweets[1].videos[0].variants[0].height, 720);
 });

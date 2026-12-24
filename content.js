@@ -264,7 +264,11 @@
       if (old && !t.quotedId && old.quotedId) t.quotedId = old.quotedId;
       if (old && !t.createdAt && old.createdAt) t.createdAt = old.createdAt;
       if (!old || (old.fromDom && t.views > 0) || t.views >= old.views) tweets.set(t.id, t);
-      else tweets.get(t.id);
+      else {
+        if ((!old.videos || !old.videos.length) && t.videos && t.videos.length) old.videos = t.videos;
+        if (!old.quotedId && t.quotedId) old.quotedId = t.quotedId;
+        tweets.get(t.id);
+      }
       stats.add(t);
       if (t.text) recordTweetDomains(t.id, t.author, t.text, now);
     }

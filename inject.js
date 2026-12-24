@@ -90,6 +90,55 @@
     );
   }
 
+  function extractPageVideos(raw, leg) {
+    const lists = [
+      raw.media_entities2,
+      raw.media_entities,
+      raw.extended_entities && raw.extended_entities.media,
+      leg && leg.extended_entities && leg.extended_entities.media,
+      raw.entities && raw.entities.media,
+      leg && leg.entities && leg.entities.media,
+    ];
+    for (const media of lists) {
+      if (!Array.isArray(media) || !media.length) continue;
+      const out = [];
+      for (const m of media) {
+        const type = m ? String(m.type || "").toLowerCase() : "";
+        if (!m || (type !== "video" && type !== "animated_gif" && type !== "gif")) continue;
+        const vi = m.video_info || {};
+        const seen = new Set();
+        const variants = [];
+        for (const v of Array.isArray(vi.variants) ? vi.variants : []) {
+          if (!v || String(v.content_type || "").toLowerCase() !== "video/mp4") continue;
+          const url = v.url || v.src;
+          if (!url || seen.has(url)) continue;
+          try {
+            const u = new URL(String(url));
+            if (u.protocol !== "https:" || u.hostname !== "video.twimg.com") continue;
+          } catch (_) { continue; }
+          seen.add(url);
+          const sz = String(url).match(/\/(\d{2,5})x(\d{2,5})\//);
+          variants.push({
+            url,
+            bitrate: Number(v.bitrate) || 0,
+            width: sz ? Number(sz[1]) : 0,
+            height: sz ? Number(sz[2]) : 0,
+          });
+        }
+        variants.sort((a, b) => b.bitrate - a.bitrate || b.height * b.width - a.height * a.width);
+        if (!variants.length) continue;
+        out.push({
+          kind: type === "video" ? "video" : "gif",
+          thumb: typeof m.media_url_https === "string" ? m.media_url_https : "",
+          durationMs: Number(vi.duration_millis) || null,
+          variants,
+        });
+      }
+      if (out.length) return out;
+    }
+    return [];
+  }
+
   function normalizePageTweet(raw, id, usersEnt) {
     if (!raw || typeof raw !== "object") return null;
     const leg = (raw.legacy && typeof raw.legacy === "object") ? raw.legacy : raw;
@@ -97,7 +146,8 @@
     const rv = rawViewsOf(raw);
     const views = rv !== undefined && rv !== null && rv !== "" ? Number(rv) || 0 : 0;
     const likes = Number(counts.favorite_count ?? leg.favorite_count) || 0;
-    if (!views && (counts.favorite_count ?? leg.favorite_count) == null) return null;
+    const videos = extractPageVideos(raw, leg);
+    if (!views && (counts.favorite_count ?? leg.favorite_count) == null && !videos.length) return null;
     let author = "";
     const coreUser = raw.core?.user_results?.result;
     if (coreUser) author = coreUser.core?.screen_name || coreUser.legacy?.screen_name || "";
@@ -107,6 +157,9 @@
     }
     const note = raw.note_tweet?.note_tweet_results?.result?.text || raw.note_tweet?.text;
     const fullText = note || raw.details?.full_text || leg.full_text || raw.text || "";
+    const qRes = raw.quoted_tweet_results?.result || raw.quoted_status_result?.result;
+    const qTweet = qRes && qRes.tweet ? qRes.tweet : qRes;
+    const quotedId = leg.quoted_status_id_str || raw.quoted_tweet_results?.rest_id || (qTweet && (qTweet.rest_id || qTweet.legacy?.id_str)) || null;
     return {
       id: String(id),
       author: author ? String(author).toLowerCase() : "",
@@ -118,8 +171,8 @@
       bookmarks: Number(counts.bookmark_count ?? leg.bookmark_count) || 0,
       createdAt: Number(raw.details?.created_at_ms) || leg.created_at || null,
       text: typeof fullText === "string" && fullText ? fullText.slice(0, 4000) : null,
-      videos: [],
-      quotedId: leg.quoted_status_id_str ? String(leg.quoted_status_id_str) : null,
+      videos,
+      quotedId: quotedId ? String(quotedId) : null,
     };
   }
 

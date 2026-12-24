@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.5 (2026-12-22)
+
+- **修复推文视频下载报 403 失效的问题**：
+  - 适配新版 X GraphQL / Relay SSR 将完整视频媒体迁移到顶层 `media_entities2` 的结构变化（同时补齐 `inject.js` 内存兜底的视频字段提取），页面内点击下载恢复直接命中本地缓存、0 额外请求直下。
+  - 修复后台解析通道因 X 封禁旧版 `cdn.syndication.twimg.com/tweet-result`（现返回 `403 Forbidden`）导致的失败：改为优先读取 X 一方 SSR 页面（`https://x.com/i/status/:id`，复用已有权限），未命中时平滑回退到无 Cookie 公开接口 `api.fxtwitter.com`（所有下载直链仍强制校验仅放行 `video.twimg.com`），零新增扩展权限。
+
 ## 1.1.4 (2026-12-21)
 
 - **修复多类场景下推文曝光量与流速偶尔不显示的问题（全程仍为 0 额外请求）**：

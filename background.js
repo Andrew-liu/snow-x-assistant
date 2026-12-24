@@ -1,5 +1,5 @@
-// 后台:只做两件事,都只响应本扩展自己的消息。
-// 1. sxa-resolve:页面缓存里没有视频信息时,请求 X 官方嵌入组件用的公开接口 tweet-result 取视频直链;
+// 后台:只响应本扩展自己的消息。
+// 1. sxa-resolve:页面缓存里没有视频信息时,优先读取 X 一方 SSR 页面(x.com/i/status/:id),未命中时回退到无 Cookie 公开接口取 video.twimg.com 直链;
 // 2. sxa-download:把 video.twimg.com 上的 mp4 交给浏览器下载,存到下载目录的 SnowX 文件夹。
 importScripts("lib/parse.js");
 
@@ -11,27 +11,57 @@ importScripts("lib/parse.js");
   const TIMEOUT_MS = 12000;
   const cache = new Map(); // tweetId -> { at, rec }
 
-  async function resolve(id) {
-    if (!/^\d{5,25}$/.test(id)) throw new Error("bad_id");
-    const hit = cache.get(id);
-    if (hit && Date.now() - hit.at < CACHE_TTL) return hit.rec;
+  async function fetchWithTimeout(url, opts, timeoutMs) {
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-    let res;
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs);
     try {
-      res = await fetch(P.syndicationUrl(id), { signal: ctrl.signal, credentials: "omit", cache: "no-store" });
+      return await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
     } catch (e) {
       throw new Error(e && e.name === "AbortError" ? "timeout" : "network");
     } finally {
       clearTimeout(timer);
     }
-    if (res.status === 404) throw new Error("not_found");
-    if (!res.ok) throw new Error("http_" + res.status);
-    const text = await res.text();
-    let json = null;
-    try { json = text ? JSON.parse(text) : null; } catch (_) {}
-    const rec = P.fromSyndication(json);
-    if (!rec) throw new Error("not_found");
+  }
+
+  // 解析推文视频(仅在页面 GraphQL/SSR 缓存未命中或弹窗粘贴外部链接时触发):
+  // 1. 优先读取 X 一方 SSR 页面(https://x.com/i/status/:id),复走已有 host_permissions,不经过第三方且支持登录态可见推文;
+  // 2. 若未登录或命中旧版 SPA 无 SSR 数据,回退到无 Cookie 的公开 CORS 接口 api.fxtwitter.com(所有直链仍强制校验 video.twimg.com)。
+  async function resolve(id) {
+    if (!/^\d{5,25}$/.test(id)) throw new Error("bad_id");
+    const hit = cache.get(id);
+    if (hit && Date.now() - hit.at < CACHE_TTL) return hit.rec;
+
+    let rec = null;
+    try {
+      const ssrRes = await fetchWithTimeout(
+        `https://x.com/i/status/${encodeURIComponent(id)}`,
+        { credentials: "include", cache: "no-store", headers: { Accept: "text/html,application/xhtml+xml" } },
+        TIMEOUT_MS,
+      );
+      if (ssrRes.status === 404) throw new Error("not_found");
+      if (ssrRes.ok) {
+        const html = await ssrRes.text();
+        rec = P.fromSsrHtml(html, id);
+      }
+    } catch (e) {
+      if (e && e.message === "not_found") throw e;
+    }
+
+    if (!rec) {
+      const res = await fetchWithTimeout(
+        P.fxTwitterUrl(id),
+        { credentials: "omit", cache: "no-store" },
+        TIMEOUT_MS,
+      );
+      if (res.status === 404) throw new Error("not_found");
+      if (!res.ok) throw new Error("http_" + res.status);
+      const text = await res.text();
+      let json = null;
+      try { json = text ? JSON.parse(text) : null; } catch (_) {}
+      rec = P.fromFxTwitter(json);
+      if (!rec) throw new Error("not_found");
+    }
+
     cache.set(id, { at: Date.now(), rec });
     while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
     return rec;

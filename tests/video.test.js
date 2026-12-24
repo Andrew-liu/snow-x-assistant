@@ -118,6 +118,108 @@ test("下载相关格式化与错误文案", () => {
   }
 });
 
+test("extract 兼容新版 X 顶层 media_entities2 与 quoted_tweet_results.result 视频", () => {
+  const author = { __typename: "User", core: { screen_name: "SpaceX" }, relationship_counts: { followers: 100, following: 1 } };
+  const quoted = {
+    __typename: "Tweet",
+    rest_id: "333",
+    core: { user_results: { result: author } },
+    counts: { favorite_count: 10 },
+    details: { created_at_ms: 1728822791000, full_text: "quoted vid" },
+    media_entities2: [media("animated_gif", [{ bitrate: 0, content_type: "video/mp4", url: "https://video.twimg.com/tweet_video/q.mp4" }])],
+  };
+  const tw = {
+    __typename: "Tweet",
+    rest_id: "444",
+    core: { user_results: { result: author } },
+    counts: { favorite_count: 20 },
+    details: { created_at_ms: 1728822792000, full_text: "main vid" },
+    legacy: { entities: { media: [{ expanded_url: "https://x.com/SpaceX/status/444/video/1" }] }, lang: "en" },
+    media_entities2: [media("video", [V(832000, 640, 360), V(10368000, 1920, 1080)])],
+    quoted_tweet_results: { result: quoted },
+  };
+  const { tweets } = P.extract({ data: { result: tw } });
+  const main = tweets.find((t) => t.id === "444");
+  const q = tweets.find((t) => t.id === "333");
+  assert.equal(main.videos.length, 1);
+  assert.equal(main.videos[0].variants[0].height, 1080);
+  assert.equal(main.quotedId, "333");
+  assert.equal(q.videos.length, 1);
+  assert.equal(q.videos[0].kind, "gif");
+});
+
+test("fromSsrHtml 从新版 X SSR 流式脚本提取视频与引用视频", () => {
+  const author = { __typename: "User", core: { screen_name: "SpaceX" } };
+  const quoted = {
+    __typename: "Tweet", rest_id: "888", core: { user_results: { result: author } },
+    counts: { favorite_count: 5 }, details: { full_text: "quoted video" },
+    media_entities2: [media("video", [V(2176000, 1280, 720)])],
+  };
+  const main = {
+    __typename: "Tweet", rest_id: "999", core: { user_results: { result: author } },
+    counts: { favorite_count: 1 }, details: { full_text: "quote wrapper" },
+    quoted_tweet_results: { result: quoted },
+  };
+  const payload = JSON.stringify({ data: { tweet_result_by_rest_id: { result: main } } });
+  const html = `<script>$R[1]={kind:0,value:${JSON.stringify(payload)}};</script>`;
+  const rec = P.fromSsrHtml(html, "999");
+  assert.ok(rec);
+  assert.equal(rec.author, "spacex");
+  assert.equal(rec.videos.length, 0);
+  const picked = P.pickMedia(rec);
+  assert.ok(picked);
+  assert.equal(picked.id, "888");
+  assert.equal(picked.videos[0].variants[0].height, 720);
+  assert.equal(P.fromSsrHtml("<html>no ssr</html>", "999"), null);
+});
+
+test("fromFxTwitter 解析视频、GIF 与引用推文,并过滤非 video.twimg.com 地址", () => {
+  const json = {
+    code: 200,
+    tweet: {
+      id: "1845442658397049011",
+      text: "Mechazilla!",
+      author: { screen_name: "SpaceX" },
+      media: {
+        videos: [{
+          type: "video",
+          duration: 59.21,
+          thumbnail_url: "https://pbs.twimg.com/thumb.jpg",
+          variants: [
+            { content_type: "application/x-mpegURL", url: "https://video.twimg.com/a.m3u8" },
+            { content_type: "video/mp4", bitrate: 99999999, url: "https://evil.example/fake.mp4" },
+            { content_type: "video/mp4", bitrate: 832000, url: "https://video.twimg.com/vid/640x360/a.mp4" },
+            { content_type: "video/mp4", bitrate: 10368000, url: "https://video.twimg.com/vid/1920x1080/b.mp4" },
+          ],
+        }],
+      },
+    },
+  };
+  const rec = P.fromFxTwitter(json);
+  assert.equal(rec.id, "1845442658397049011");
+  assert.equal(rec.author, "spacex");
+  assert.equal(rec.videos.length, 1);
+  assert.equal(rec.videos[0].durationMs, 59210);
+  assert.equal(rec.videos[0].variants.length, 2);
+  assert.equal(rec.videos[0].variants[0].height, 1080);
+
+  // 引用推文 GIF 回退
+  const qRec = P.fromFxTwitter({
+    code: 200,
+    tweet: {
+      id: "101", text: "look", author: { screen_name: "A" },
+      quote: {
+        id: "102", text: "gif", author: { screen_name: "B" },
+        media: { videos: [{ type: "gif", url: "https://video.twimg.com/tweet_video/g.mp4" }] },
+      },
+    },
+  });
+  const m = P.pickMedia(qRec);
+  assert.equal(m.id, "102");
+  assert.equal(m.videos[0].kind, "gif");
+  assert.equal(P.fromFxTwitter({ code: 404, tweet: null }), null);
+});
+
 test("showDownload 默认开启,可关闭", () => {
   assert.equal(P.mergeSettings().showDownload, true);
   assert.equal(P.mergeSettings({ showDownload: false }).showDownload, false);
