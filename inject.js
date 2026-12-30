@@ -27,8 +27,119 @@
     window.postMessage({ source: SOURCE, body: text }, location.origin);
   };
 
-  // ---------- 零请求页面内存兜底(只读 X 已加载到 Redux / React Fiber 的推文数据) ----------
+  // ---------- 零请求页面内存兜底(只读 X 已加载到 Redux / Relay / React Fiber 的推文数据) ----------
   let cachedStore = null;
+  let cachedRelayEnv = null;
+
+  function findRelayEnv() {
+    if (cachedRelayEnv && typeof cachedRelayEnv.getStore === "function") return cachedRelayEnv;
+    if (typeof document === "undefined") return null;
+    const nodes = [
+      document.querySelector("main"),
+      document.querySelector("article"),
+      document.getElementById("react-root"),
+      document.body && document.body.firstElementChild,
+      document.body,
+    ];
+    for (const el of nodes) {
+      if (!el) continue;
+      const key = Object.keys(el).find((k) =>
+        k.startsWith("__reactFiber$") || k.startsWith("__reactInternalInstance$") || k.startsWith("__reactContainer$")
+      );
+      if (!key) continue;
+      let f = el[key];
+      for (let i = 0; i < 300 && f; i++, f = f.return) {
+        const p = f.memoizedProps;
+        const pEnv = (p?.environment && typeof p.environment.getStore === "function" && p.environment) ||
+          (p?.value?.environment && typeof p.value.environment.getStore === "function" && p.value.environment) ||
+          (p?.value && typeof p.value.getStore === "function" && p.value);
+        if (pEnv) { cachedRelayEnv = pEnv; return pEnv; }
+        let ctx = f.dependencies && f.dependencies.firstContext;
+        for (let j = 0; j < 30 && ctx; j++, ctx = ctx.next) {
+          const val = ctx.memoizedValue || (ctx.context && ctx.context._currentValue);
+          const env = (val && typeof val.getStore === "function") ? val : (val && val.environment);
+          if (env && typeof env.getStore === "function") { cachedRelayEnv = env; return env; }
+        }
+      }
+    }
+    return null;
+  }
+
+  function relayDeref(src, v) {
+    return v && typeof v === "object" && typeof v.__ref === "string" ? src.get(v.__ref) : v;
+  }
+
+  function relayRecordForTweet(src, id) {
+    if (!src || typeof src.get !== "function") return null;
+    try {
+      if (typeof btoa === "function") {
+        const r = src.get(btoa("Tweet:" + id));
+        if (r && (r.rest_id === id || r.__typename === "Tweet")) return r;
+      }
+    } catch (_) {}
+    const direct = src.get("Tweet:" + id);
+    if (direct && (direct.rest_id === id || direct.__typename === "Tweet")) return direct;
+    return null;
+  }
+
+  function readRelayTweet(src, id) {
+    const rec = relayRecordForTweet(src, id);
+    if (!rec) return null;
+    const viewsObj = relayDeref(src, rec.views);
+    const countsObj = relayDeref(src, rec.counts) || {};
+    const detailsObj = relayDeref(src, rec.details) || {};
+    const legacyObj = relayDeref(src, rec.legacy) || {};
+    const coreObj = relayDeref(src, rec.core);
+    const ur = relayDeref(src, coreObj && coreObj.user_results);
+    const userRec = relayDeref(src, ur && ur.result);
+    const userCore = relayDeref(src, userRec && userRec.core);
+    const userLeg = relayDeref(src, userRec && userRec.legacy);
+    const author = (userCore && userCore.screen_name) || (userLeg && userLeg.screen_name) || "";
+    const noteObj = relayDeref(src, rec.note_tweet);
+    const noteRes = relayDeref(src, noteObj && noteObj.note_tweet_results);
+    const noteInner = relayDeref(src, noteRes && noteRes.result);
+    const fullText = (noteInner && noteInner.text) || detailsObj.full_text || legacyObj.full_text || "";
+    const rv = viewsObj ? viewsObj.count : undefined;
+    const views = rv !== undefined && rv !== null && rv !== "" ? Number(rv) || 0 : 0;
+    const likes = Number(countsObj.favorite_count ?? legacyObj.favorite_count) || 0;
+
+    let mediaList = null;
+    if (rec.media_entities2 && Array.isArray(rec.media_entities2.__refs)) {
+      mediaList = rec.media_entities2.__refs.map((mref) => {
+        const m = src.get(mref);
+        if (!m) return null;
+        const vi = relayDeref(src, m.video_info);
+        let variants = vi && vi.variants;
+        if (variants && Array.isArray(variants.__refs)) {
+          variants = variants.__refs.map((vref) => src.get(vref)).filter(Boolean);
+        }
+        return Object.assign({}, m, vi ? { video_info: Object.assign({}, vi, { variants }) } : null);
+      }).filter(Boolean);
+    }
+    const videos = mediaList ? extractPageVideos({ media_entities2: mediaList }, legacyObj) : extractPageVideos(rec, legacyObj);
+    if (!views && (countsObj.favorite_count ?? legacyObj.favorite_count) == null && !videos.length) return null;
+
+    const qRes = relayDeref(src, rec.quoted_tweet_results) || relayDeref(src, rec.quoted_status_result);
+    const qInner = relayDeref(src, qRes && qRes.result);
+    const qTweet = relayDeref(src, qInner && qInner.tweet) || qInner;
+    const qLeg = relayDeref(src, qTweet && qTweet.legacy);
+    const quotedId = legacyObj.quoted_status_id_str || (qRes && qRes.rest_id) || (qTweet && (qTweet.rest_id || (qLeg && qLeg.id_str))) || null;
+
+    return {
+      id: String(id),
+      author: author ? String(author).toLowerCase() : "",
+      views,
+      likes,
+      retweets: Number(countsObj.retweet_count ?? legacyObj.retweet_count) || 0,
+      replies: Number(countsObj.reply_count ?? legacyObj.reply_count) || 0,
+      quotes: Number(countsObj.quote_count ?? legacyObj.quote_count) || 0,
+      bookmarks: Number(countsObj.bookmark_count ?? legacyObj.bookmark_count) || 0,
+      createdAt: Number(detailsObj.created_at_ms) || legacyObj.created_at || null,
+      text: typeof fullText === "string" && fullText ? fullText.slice(0, 4000) : null,
+      videos,
+      quotedId: quotedId ? String(quotedId) : null,
+    };
+  }
 
   function findReduxStore() {
     if (cachedStore && typeof cachedStore.getState === "function") return cachedStore;
@@ -234,12 +345,23 @@
       tweetsEnt = state?.entities?.tweets?.entities || null;
       usersEnt = state?.entities?.users?.entities || null;
     } catch (_) {}
+    let relaySrc = null;
+    try {
+      const env = findRelayEnv();
+      relaySrc = env && env.getStore && env.getStore().getSource ? env.getStore().getSource() : null;
+    } catch (_) {}
 
     for (const rawId of ids.slice(0, 50)) {
       const id = String(rawId || "");
       if (!/^\d{5,25}$/.test(id)) continue;
       let rec = null;
       if (tweetsEnt && tweetsEnt[id]) rec = normalizePageTweet(tweetsEnt[id], id, usersEnt);
+      if ((!rec || !(rec.views > 0)) && relaySrc) {
+        try {
+          const rRec = readRelayTweet(relaySrc, id);
+          if (rRec && (!rec || rRec.views > rec.views || (!rec.videos.length && rRec.videos.length))) rec = rRec;
+        } catch (_) {}
+      }
       if (!rec || !(rec.views > 0)) {
         const fibRec = readFromArticleFiber(id);
         if (fibRec && (!rec || fibRec.views > rec.views)) rec = fibRec;

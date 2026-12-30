@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.6 (2026-12-30)
+
+- **修复新版 X 首屏 SSR 改版导致个人主页等页面推文曝光量与流速不显示的问题（全程仍 0 额外请求）**：
+  - 适配 X 最新 `<script type="application/json">` 纯 JSON 数组格式首屏 SSR 数据（`[{"kind":1,"result":{"kind":0,"value":{...}}}]`），一次性修复推文首屏解析、`/following` 首屏解析以及视频下载一方 SSR 通道；`content.js` 同步在 `MutationObserver` 节点新增阶段读取该类 JSON 脚本并用 `WeakMap` 去重。
+  - 新增新版 X **Relay Store** 零请求内存兜底通道：`inject.js` 优先从 `main` Fiber 定位 Relay Environment，按 `btoa("Tweet:" + id)` O(1) 读取推文曝光量、互动数、正文、视频与引用 ID，彻底覆盖 SPA 跳转命中 Relay 缓存与首屏水合场景。
+
 ## 1.1.5 (2026-12-22)
 
 - **修复推文视频下载报 403 失效的问题**：

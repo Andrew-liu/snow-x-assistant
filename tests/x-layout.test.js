@@ -443,3 +443,95 @@ test("inject.js 支持从页面 Redux store 与 React Fiber 零请求兜底读�
   assert.equal(posted[0].tweets[1].videos.length, 1);
   assert.equal(posted[0].tweets[1].videos[0].variants[0].height, 720);
 });
+
+test("首屏兼容新版 application/json 数组格式 SSR 脚本(支持推文与关注页)", () => {
+  const payloadObj = { data: { user_result_by_screen_name: { result: { __typename: "User", timeline: { post } } } } };
+  const jsonScript = JSON.stringify([
+    { kind: 0, requestId: 0, key: "k0", name: "ProfileQuery" },
+    { kind: 1, requestId: 0, key: "k0", result: { kind: 0, value: payloadObj } },
+  ]);
+  const bodies = P.initialTweetBodies(jsonScript);
+  assert.equal(bodies.length, 1);
+  const { tweets, users } = P.extract(JSON.parse(bodies[0]));
+  assert.equal(tweets.length, 1);
+  assert.equal(tweets[0].views, 600);
+  assert.equal(users[0].followers, 2100);
+
+  // 整页 HTML 中的 <script type="application/json"> 也能提取
+  const html = `<html><body><script type="application/json">${jsonScript}</script></body></html>`;
+  const rec = P.fromSsrHtml(html, id);
+  assert.ok(rec);
+  assert.equal(rec.author, "alice");
+
+  // 关注页 application/json SSR 同步兼容
+  const followingScript = JSON.stringify([
+    { kind: 1, requestId: 1, result: { kind: 0, value: { data: { user: { following_timeline: { timeline: { instructions: [] } } } } } } },
+  ]);
+  assert.equal(P.initialFollowingBodies(followingScript).length, 1);
+});
+
+test("inject.js 支持从新版 X Relay Store 内存零请求读取推文曝光量、互动数与视频", () => {
+  const posted = [];
+  const listeners = [];
+  const tid = "2138096335891071424";
+  const b64 = Buffer.from("Tweet:" + tid).toString("base64");
+  const records = new Map([
+    [b64, {
+      __typename: "Tweet",
+      rest_id: tid,
+      core: { __ref: "c:core" },
+      views: { __ref: "c:views" },
+      counts: { __ref: "c:counts" },
+      details: { __ref: "c:details" },
+      legacy: { __ref: "c:legacy" },
+      media_entities2: { __refs: ["c:m0"] },
+    }],
+    ["c:core", { user_results: { __ref: "c:ur" } }],
+    ["c:ur", { result: { __ref: "c:user" } }],
+    ["c:user", { core: { __ref: "c:ucore" } }],
+    ["c:ucore", { screen_name: "xueyu1125" }],
+    ["c:views", { count: "255" }],
+    ["c:counts", { favorite_count: 8, reply_count: 6, retweet_count: 0, quote_count: 1, bookmark_count: 0 }],
+    ["c:details", { full_text: "测试 Relay Store 兜底", created_at_ms: 1798596865000 }],
+    ["c:legacy", { lang: "zh" }],
+    ["c:m0", { type: "video", media_url_https: "https://pbs.twimg.com/t.jpg", video_info: { __ref: "c:vi" } }],
+    ["c:vi", { duration_millis: 9000, variants: { __refs: ["c:v0"] } }],
+    ["c:v0", { content_type: "video/mp4", bitrate: 2176000, url: "https://video.twimg.com/ext_tw_video/1/vid/1280x720/x.mp4" }],
+  ]);
+  const relayEnv = { getStore: () => ({ getSource: () => ({ get: (k) => records.get(k) }) }) };
+  const articleEl = {
+    __reactFiber$relay: {
+      memoizedProps: {},
+      dependencies: { firstContext: { memoizedValue: { environment: relayEnv }, next: null } },
+      return: null,
+    },
+  };
+  const document = {
+    getElementById: () => null,
+    querySelector: (sel) => (sel === "article" ? articleEl : null),
+    querySelectorAll: () => [],
+    body: null,
+  };
+  const win = {
+    fetch: async () => ({ clone: () => ({ text: async () => "" }) }),
+    postMessage: (ev) => posted.push(ev),
+    addEventListener: (type, fn) => { if (type === "message") listeners.push(fn); },
+  };
+  runScript("inject.js", { window: win, document, location: new URL("https://x.com/xueyu1125"), URL, btoa: (s) => Buffer.from(s).toString("base64"), XMLHttpRequest: class {} });
+
+  listeners.forEach((fn) => fn({
+    source: win,
+    data: { source: "snow-x-assistant", kind: "read-tweets", ids: [tid] },
+  }));
+
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].kind, "page-tweets");
+  assert.equal(posted[0].tweets.length, 1);
+  assert.equal(posted[0].tweets[0].id, tid);
+  assert.equal(posted[0].tweets[0].author, "xueyu1125");
+  assert.equal(posted[0].tweets[0].views, 255);
+  assert.equal(posted[0].tweets[0].likes, 8);
+  assert.equal(posted[0].tweets[0].replies, 6);
+  assert.equal(posted[0].tweets[0].videos.length, 1);
+  assert.equal(posted[0].tweets[0].videos[0].variants[0].height, 720);
+});

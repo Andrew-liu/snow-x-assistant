@@ -689,7 +689,10 @@
         }
       }
       for (const n of m.addedNodes) {
-        if (n.nodeName === "SCRIPT") continue;
+        if (n.nodeName === "SCRIPT") {
+          if (n.type === "application/json") readInitialScript(n);
+          continue;
+        }
         // 自己插入的标签 / 悬停卡 / 工具栏不触发重绘,避免自激
         if (n.nodeType === 1 && n.matches(OWN_SEL)) continue;
         added.push(n);
